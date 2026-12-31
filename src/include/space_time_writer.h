@@ -50,8 +50,6 @@ class SpaceTimeWriter : public ISpaceTime
         // write information
         std::string outputDir_;
         std::string const extension_ = "csv";
-
-        std::string getTimeStamp() const;
 };
 
 

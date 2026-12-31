@@ -88,8 +88,11 @@ SpaceTime::SpaceTime(long volumeTotal, int sliceCount, int minimumVolume,
 
         for (int sliceIndex = 0; sliceIndex < sliceCount_; ++sliceIndex) {
             if (sliceIndex == sliceCount_ - 1) 
-                // slotPrevIndex = (actual position - 1) => - 1 term on rhs 
-                data_[0][sliceIndex] = volumeTotal_ - slotPrevIndex - 1 + (volumeSliceMin_ - 1);
+                // the line holds volumeTotal_ - (volumeSliceMin_ - 1) * sliceCount_ balls;
+                // the first slotPrevIndex + 1 of them went to the earlier slices.
+                // Add back the (volumeSliceMin_ - 1) removed from this slice.
+                data_[0][sliceIndex] = volumeTotal_ - (volumeSliceMin_ - 1) * sliceCount_
+                                       - (slotPrevIndex + 1) + (volumeSliceMin_ - 1);
             else {
                 while(slotState[slotIndex] == unused)
                     ++slotIndex;

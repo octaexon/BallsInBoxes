@@ -1,0 +1,26 @@
+#! /bin/bash
+#
+# builds and runs the test suite
+#
+#   ./tests/run_tests
+#
+# C++ compiler: $CXX if set, else c++. Python tests need numpy.
+
+set -e
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+CXX="${CXX:-c++}"
+BUILD_DIR="$(mktemp -d)"
+trap 'rm -rf "$BUILD_DIR"' EXIT
+
+# every module source except main.cpp, plus the test driver
+SOURCES=$(ls "$ROOT"/src/modules/module_3d/*.cpp | grep -v '/main\.cpp$')
+
+echo "building C++ tests with $CXX"
+"$CXX" -std=c++11 -O2 -Wall -Wextra -I "$ROOT/src/include" \
+    $SOURCES "$ROOT/tests/test_simulator.cpp" -o "$BUILD_DIR/test_simulator"
+"$BUILD_DIR/test_simulator"
+
+echo "running python tests"
+cd "$ROOT"
+python3 -m unittest discover -s tests -v

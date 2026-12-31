@@ -8,7 +8,6 @@
 #include <sstream>
 #include <fstream>
 #include <iomanip>
-#include <ctime>
 
 SpaceTimeWriter::SpaceTimeWriter(ISpaceTime * st, long writePeriod, std::string const & outputDir, long long zeroCount) :
     st_(st),
@@ -41,10 +40,14 @@ void SpaceTimeWriter::transform(int loser, int gainer, double probability)
         // update time to next write
         writeTime_ += writePeriod_;
 
-        // create file name from components
+        // ID of the first sample in this file
+        long long sampleID = writeZeroCount_ + writeCounter_ * writePeriod_ + 1;
+
+        // name the file by its first sample ID: unique within a chain, unlike a
+        // timestamp, which collides for writes within the same second
         std::stringstream ss;
         ss << outputDir_;
-        ss << "/" << getTimeStamp();
+        ss << "/" << std::setw(12) << std::setfill('0') << sampleID;
         ss << "." << extension_;
         std::string fileName = ss.str();
 
@@ -53,7 +56,6 @@ void SpaceTimeWriter::transform(int loser, int gainer, double probability)
         data.open(fileName);
 
         // write samples to file
-        long long sampleID = writeZeroCount_ + writeCounter_ * writePeriod_ + 1;
         for (auto i : st_->data())
         {
             data << sampleID;
@@ -81,12 +83,4 @@ bool SpaceTimeWriter::acquired() const
         return true;
     }
     return false;
-}
-
-std::string SpaceTimeWriter::getTimeStamp() const
-{
-    std::time_t now { std::time(nullptr) };
-    char timeStamp[100];
-    std::strftime(timeStamp, sizeof(timeStamp), "%Y_%b_%d__%H_%M_%S", std::localtime(&now));
-    return timeStamp;
 }
