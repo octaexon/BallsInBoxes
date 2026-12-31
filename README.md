@@ -53,12 +53,30 @@ required:
 
 Optional columns, with defaults set in `./bibtools/defaults.py`, are
 `minimum_volume` (smallest allowed slice volume, default 1), `matrix_dimension`
-(size of the precomputed weight tables, default 2000) and `save_interval` (samples
-per data file, default 100000). For example:
+(size of the precomputed weight tables, default 2000), `save_interval` (samples
+per data file, default 100000) and `rng_seed` (see below). For example:
 ```
-volume,time,period,burn,x,y,batch
-10000,30,1000,100,0.5,0.5,10000
+volume,time,period,burn,x,y,batch,rng_seed
+10000,30,1000,100,0.5,0.5,10000,1
 ```
+
+### Seeds and reproducibility
+
+Each simulator run (the burn-in, the sampling, and each later resumption) is
+seeded, and its seed is recorded in `seeds.tsv` in the configuration's data
+directory, with the run's first sample ID, sample count and period.
+
+- With an `rng_seed` column, each run's seed is derived from `rng_seed`, the
+  configuration and the run's first sample ID. Running the same configuration
+  file again from scratch then reproduces the data exactly; different
+  configurations and runs get unrelated seeds, so one `rng_seed` can be shared by
+  every row.
+- Without it, each run's seed is drawn at random, and `seeds.tsv` records it.
+
+Exact reproduction needs the same C++ standard library (e.g. libstdc++ on Linux,
+libc++ on macOS), since their random distributions differ, and the same sequence
+of runs: collecting 500 samples at once and collecting 400 then resuming to 500
+give different, equally valid, chains.
 
 `analyser` analyses the data, calculating various observables/exponents. Again
 this is called as:
@@ -66,6 +84,15 @@ this is called as:
 ./analyser --project path/to/project --config path/to/config
 ```
 Output is placed in a project `analyses` subdirectory.
+
+For each of `gamma`, `sigma` and `delta`, the analysis gives the mean together
+with its statistical error (`gamma_error`, ...) and integrated autocorrelation
+time in units of samples (`gamma_tau`, ...). Successive samples are correlated,
+so the error is `sqrt(var * tau / N)` rather than the naive `sqrt(var / N)`; `tau`
+is estimated with Sokal's automatic windowing (`./bibtools/chainstats.py`). If a
+chain has fewer than 50 samples per autocorrelation time, the estimates of `tau`
+and the error are themselves unreliable (typically too small), and `analyser`
+warns: collect more samples, or sample less often by raising `period`.
 
 `simulator` and `analyser` skip any configuration that fails (for example an
 invalid or missing column, or too few samples to analyse), log why, and exit with
@@ -78,7 +105,9 @@ diagram plots and exponent plots across phase transitions.  As usual:
 ./plotphase --project path/to/project --config path/to/config
 ./plotexponent --project path/to/project --config path/to/config
 ```
-Output is placed in a project `plots` subdirectory.
+Output is placed in a project `plots` subdirectory. Exponent plots show error
+bars where the analyses have errors; analyses from older versions, without
+errors, are plotted without them.
 
 ## Tests
 
@@ -89,10 +118,18 @@ builds the simulator and its C++ tests with `$CXX` (default `c++`) and runs the
 Python tests, which need numpy and matplotlib. They also run on GitHub Actions on
 pushes to `master` and on pull requests.
 
+Besides regression tests, they check that the chain samples the right
+distribution: for small systems (3 to 5 slices) every configuration is
+enumerated, its exact probability computed from the weights, and compared with
+its frequency in a long chain. The error estimates are checked against processes
+with a known autocorrelation time.
+
 ## Customization
 
 The weights for the model can be customized by changing the contents of
 `./src/modules/module_3d/weight.cpp`.
+The exact-distribution test computes its exact probabilities from the same
+weight, so after a change it still checks that the chain samples the new model.
 
 There are also several configuration files at:
 ```bash
