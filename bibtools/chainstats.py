@@ -1,0 +1,115 @@
+''' statistics for correlated Markov chain samples
+
+    functions:
+    ----------
+    autocorrelation                   : normalized autocorrelation function
+    integrated_autocorrelation_time   : tau_int with Sokal's automatic window
+    mean_with_error                   : mean, its error and tau_int
+
+    conventions:
+    ------------
+    tau_int = 1 + 2 * sum_{t >= 1} rho(t), in units of samples, so that the
+    variance of the mean of N samples is var(x) * tau_int / N: independent
+    samples have tau_int = 1, and N / tau_int is the effective sample size.
+
+    reference:
+    ----------
+    A. D. Sokal, "Monte Carlo Methods in Statistical Mechanics: Foundations
+    and New Algorithms" (1996), section 3.
+'''
+
+import logging
+
+import numpy as np
+
+
+# Sokal's window constant: sum the autocorrelation up to the smallest lag M
+# with M >= WINDOW_FACTOR * tau_int(M)
+WINDOW_FACTOR = 5.0
+
+# below this many samples per autocorrelation time, the estimates of tau_int
+# and of the error are themselves unreliable
+MINIMUM_SAMPLES_PER_TAU = 50.0
+
+
+def autocorrelation(x):
+    ''' normalized autocorrelation function rho(t), t = 0 .. N-1
+
+        arguments:
+        ----------
+        x : 1d array of samples
+
+        returns:
+        --------
+        rho : 1d numpy array, rho[0] = 1; all zeros if x is constant
+    '''
+    x = np.asarray(x, dtype = float)
+    n = len(x)
+    centred = x - np.mean(x)
+    # zero-pad to 2n so the circular correlation of the FFT is the linear one
+    spectrum = np.fft.rfft(centred, n = 2 * n)
+    acf      = np.fft.irfft(spectrum * np.conj(spectrum))[:n]
+    if acf[0] <= 0.0:
+        return np.zeros(n)
+    return acf / acf[0]
+
+
+def integrated_autocorrelation_time(x):
+    ''' integrated autocorrelation time, with Sokal's automatic window
+
+        arguments:
+        ----------
+        x : 1d array of samples, in chain order
+
+        returns:
+        --------
+        tau : float >= 1/N; 1.0 for a constant series
+    '''
+    n = len(x)
+    if n < 2:
+        return 1.0
+    rho = autocorrelation(x)
+    if rho[0] == 0.0:
+        return 1.0
+
+    # tau(M) = 1 + 2 * sum_{t=1}^{M} rho(t)
+    taus = 2.0 * np.cumsum(rho) - 1.0
+    lags = np.arange(n)
+    window = np.flatnonzero(lags >= WINDOW_FACTOR * taus)
+
+    if window.size == 0:
+        # no window found: the chain is far too short for its correlations
+        logger = logging.getLogger(__name__)
+        logger.warning('no autocorrelation window found: chain of {} samples is too short'.format(n))
+        return float(max(taus[-1], 1.0 / n))
+
+    return float(max(taus[window[0]], 1.0 / n))
+
+
+def mean_with_error(x):
+    ''' mean of correlated samples, with its statistical error
+
+        arguments:
+        ----------
+        x : 1d array of samples, in chain order
+
+        returns:
+        --------
+        (mean, error, tau) : floats
+            error = sqrt(var(x) * tau / N); nan for fewer than 2 samples
+    '''
+    x = np.asarray(x, dtype = float)
+    n = len(x)
+    mean = float(np.mean(x)) if n else float('nan')
+    if n < 2:
+        return mean, float('nan'), float('nan')
+
+    tau = integrated_autocorrelation_time(x)
+    error = float(np.sqrt(np.var(x, ddof = 1) * tau / n))
+
+    if n < MINIMUM_SAMPLES_PER_TAU * tau:
+        logger = logging.getLogger(__name__)
+        logger.warning('only {:.0f} samples per autocorrelation time ({:.1f}): '
+                       'errors are unreliable, collect more samples'.format(n / tau, tau))
+
+    return mean, error, tau

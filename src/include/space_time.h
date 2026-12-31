@@ -9,6 +9,7 @@
 
 #include "interface_space_time.h"
 #include "random_bool.h"
+#include "random_engine.h"
 
 #include <vector>
 
@@ -16,7 +17,7 @@ class SpaceTime : public ISpaceTime
 {
     public:
         SpaceTime(long volumeTotal, int sliceCount, int minimumVolume, long long transformCount,
-                  std::vector<long> const & data);
+                  std::vector<long> const & data, RandomEngine & engine);
 
         // transforms the slices
         void transform(int loser, int gainer, double probability) override; 

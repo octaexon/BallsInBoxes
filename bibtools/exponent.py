@@ -3,7 +3,7 @@ import matplotlib.pyplot as plt
 
 from bibtools.container             import ParameterDict
 from bibtools.parameter             import Parameter
-from bibtools.defaults              import X, Y
+from bibtools.defaults              import X, Y, ERROR_KEYS
 from bibtools.plotsettings.exponent import *
 
 class Exponent(ParameterDict):
@@ -26,6 +26,12 @@ class Exponent(ParameterDict):
         # holds exponent values
         self[key] = Parameter(key)
 
+        # holds their statistical errors, nan where an analysis has none
+        # (analyses written before errors were computed)
+        self.error_key = ERROR_KEYS.get(key)
+        if self.error_key is not None:
+            self[self.error_key] = Parameter(self.error_key)
+
     def load(self, *containers):
         ''' loads values from container parameters
 
@@ -43,6 +49,11 @@ class Exponent(ParameterDict):
                     logger.error('')
                     raise err 
 
+        # keep errors aligned with values when an analysis lacks them
+        if self.error_key is not None:
+            missing = len(self[self.key].values) - len(self[self.error_key].values)
+            self[self.error_key].values += [float('nan')] * missing
+
     def plot(self, output_file):
         ''' plot exponent along transition (hopefully)
 
@@ -52,37 +63,39 @@ class Exponent(ParameterDict):
                 filename to save figure
         '''
         # create subplot axes 
+        errors = (self[self.error_key].values if self.error_key is not None
+                  else [float('nan')] * len(self[self.key].values))
+
         if len(set(self[X].values)) == 1:
             # sort lists based on y values
             abscissa = Parameter(B2, sorted(self[Y].values))
             fixed    = Parameter(B1, self[X].values)
-            sorted_ordinate_values = [o for (a,o) in sorted(zip(self[Y].values, self[self.key].values), key = lambda pair : pair[0])]
+            ordered  = sorted(zip(self[Y].values, self[self.key].values, errors), key = lambda triple : triple[0])
 
         elif len(set(self[Y].values)) == 1:
             abscissa = Parameter(B1, sorted(self[X].values))
             fixed    = Parameter(B2, self[Y].values)
-            sorted_ordinate_values = [o for (a,o) in sorted(zip(self[X].values, self[self.key].values), key = lambda pair : pair[0])]
+            ordered  = sorted(zip(self[X].values, self[self.key].values, errors), key = lambda triple : triple[0])
         else:
             logger = logging.getLogger(__name__)
             logger.error('Cannot plot exponent')
             raise ValueError
 
-        ordinate = Parameter(self.key, sorted_ordinate_values)
+        ordinate = Parameter(self.key, [o for (a, o, e) in ordered])
+        ordinate_errors = [e for (a, o, e) in ordered]
 
         fig  = plt.figure(**FIGURE_PREFS)
         ax   = fig.add_axes(AXES_PREFS) 
 
-        #title_prefs  = {'s' : '', 'fontsize' : 18}
-        xlabel_prefs = {'s' : '${}$ @ ${} = {}$'.format(abscissa.key.name, fixed.key.name, fixed.values[0]), 'fontsize' : 15}
-        ylabel_prefs = {'s' : '$\{}$'.format(ordinate.key.name), 'fontsize' : 15}
-
-        #plt.title(**TITLE_PREFS)
-        plt.xlabel(**xlabel_prefs)
-        plt.ylabel(**ylabel_prefs)
+        # label text is passed positionally: its keyword name differs
+        # between matplotlib versions
+        plt.xlabel('${}$ @ ${} = {}$'.format(abscissa.key.name, fixed.key.name, fixed.values[0]), fontsize = 15)
+        plt.ylabel('$\\{}$'.format(ordinate.key.name), fontsize = 15)
         plt.tick_params(**MAJOR_TICK_PREFS)
         plt.tick_params(**MINOR_TICK_PREFS)
 
-        plt.plot(abscissa.values, ordinate.values)
+        # error bars where errors are known (nan draws no bar)
+        plt.errorbar(abscissa.values, ordinate.values, yerr = ordinate_errors, capsize = 2)
         plt.savefig(output_file, format = 'eps', dpi = 1000)
         plt.close()
 

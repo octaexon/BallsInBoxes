@@ -33,6 +33,8 @@ BURN             = ParameterKey('burn'            , int  , 'B')
 X                = ParameterKey('x'               , float, 'X')
 Y                = ParameterKey('y'               , float, 'Y')
 BATCH            = ParameterKey('batch'           , int  , 'S')
+# optional: base seed making the whole pipeline reproducible
+RNG_SEED         = ParameterKey('rng_seed'        , int  , 'RS')
 
 
 ## SIMULATION PARAMETER KEYS ##
@@ -40,6 +42,8 @@ BATCH            = ParameterKey('batch'           , int  , 'S')
 MINIMUM_VOLUME   = ParameterKey('minimum_volume'  , int  , 'MV')
 MATRIX_DIMENSION = ParameterKey('matrix_dimension', int  , 'MD')
 SAVE_INTERVAL    = ParameterKey('save_interval'   , int  , 'SI')
+# seed of a single simulator run, derived from RNG_SEED or drawn at random
+RUN_SEED         = ParameterKey('run_seed'        , int  , 'RN')
 
 ## SIMULATION PARAMETER VALUES ##
 MINIMUM_VOLUME_VALUE   = 1
@@ -50,6 +54,10 @@ SAVE_INTERVAL_VALUE    = 100000
 ## PATH PARAMETER KEYS ##
 
 OUTPUT_PATH      = ParameterKey('output_path'     , str  , 'OP')
+
+# file in each data directory recording the seed of every simulator run;
+# not .csv, since every csv file in a data directory is read as samples
+SEEDS_FILE       = 'seeds.tsv'
 
 
 ## DATA PARAMETER KEYS ##
@@ -64,6 +72,18 @@ SIGMA            = ParameterKey('sigma'           , float, 'SI')
 DELTA            = ParameterKey('delta'           , float, 'DE')
 AVG_DATA         = ParameterKey('avg_data'        , float, 'AD')
 AVG_CENTRED_DATA = ParameterKey('avg_centred_data', float, 'ACD')
+
+# statistical errors of the observables, and their integrated autocorrelation
+# times in units of samples (see bibtools/chainstats.py)
+GAMMA_ERROR      = ParameterKey('gamma_error'     , float, 'GAE')
+SIGMA_ERROR      = ParameterKey('sigma_error'     , float, 'SIE')
+DELTA_ERROR      = ParameterKey('delta_error'     , float, 'DEE')
+GAMMA_TAU        = ParameterKey('gamma_tau'       , float, 'GAT')
+SIGMA_TAU        = ParameterKey('sigma_tau'       , float, 'SIT')
+DELTA_TAU        = ParameterKey('delta_tau'       , float, 'DET')
+
+# error key of each observable
+ERROR_KEYS       = {GAMMA : GAMMA_ERROR, SIGMA : SIGMA_ERROR, DELTA : DELTA_ERROR}
 
 
 CORRELATED   = ParameterKey('correlated'        , Parameter, 'CORR')

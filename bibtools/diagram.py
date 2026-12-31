@@ -55,9 +55,11 @@ class Diagram(ParameterDict):
         fig  = plt.figure(**PLOT_FIGURE_PREFS)
         ax   = fig.add_axes(PLOT_AXES_PREFS) 
 
-        plt.title(**PLOT_TITLE_PREFS)
-        plt.xlabel(**PLOT_XLABEL_PREFS)
-        plt.ylabel(**PLOT_YLABEL_PREFS)
+        # the settings give label text as 's'; pass it positionally, since
+        # its keyword name differs between matplotlib versions
+        for draw, prefs in ((plt.title, PLOT_TITLE_PREFS), (plt.xlabel, PLOT_XLABEL_PREFS), (plt.ylabel, PLOT_YLABEL_PREFS)):
+            prefs = dict(prefs)
+            draw(prefs.pop('s'), **prefs)
         plt.xlim(*PLOT_XLIM_PREFS)
         plt.ylim(*PLOT_YLIM_PREFS)
         plt.tick_params(**PLOT_MAJOR_TICK_PREFS)

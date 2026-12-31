@@ -50,6 +50,7 @@ class InputHandler
         int       getMinimumVolume() const    { return minimumVolume_; }
         long long getSampleCount() const      { return sampleCount_; }
         long      getWritePeriod() const      { return writePeriod_; }
+        unsigned long long getSeed() const    { return seed_; }
 
         long long getSampleID() const         { return sampleID_; }
 
@@ -69,6 +70,7 @@ class InputHandler
         int         minimumVolume_   { 1 };
         long long   sampleCount_     { 0 };
         long        writePeriod_     { 0 };
+        unsigned long long seed_     { 0 };
         std::string outputDir_       { "" };
         long long   sampleID_        { 0 };
         std::vector<long> dataSet_   { };
@@ -79,7 +81,7 @@ class InputHandler
         // calculators
         long long   computeTransformCount(long long sampleCount, long samplePeriod);
 
-        int         minArgNr_         { 10 };
+        int         minArgNr_         { 11 };
 };
 
 #endif
