@@ -94,6 +94,17 @@ chain has fewer than 50 samples per autocorrelation time, the estimates of `tau`
 and the error are themselves unreliable (typically too small), and `analyser`
 warns: collect more samples, or sample less often by raising `period`.
 
+`analyser` also checks that each chain had equilibrated, and warns if not:
+- **burn-in**: `burn` should be at least 20 autocorrelation times of the slowest
+  of `gamma`, `sigma` and `delta` (recorded as `burn_taus`). Autocorrelation
+  times vary across the phase diagram, so a burn-in that suffices at one point
+  may not at another.
+- **drift**: the means of the first and second halves of the chain should agree;
+  a difference of more than 3 standard errors (recorded as `gamma_drift`, ...)
+  suggests the chain is still drifting.
+
+The thresholds are set in `./bibtools/defaults.py`.
+
 `simulator` and `analyser` skip any configuration that fails (for example an
 invalid or missing column, or too few samples to analyse), log why, and exit with
 status 1 if any configuration failed.
@@ -108,6 +119,17 @@ diagram plots and exponent plots across phase transitions.  As usual:
 Output is placed in a project `plots` subdirectory. Exponent plots show error
 bars where the analyses have errors; analyses from older versions, without
 errors, are plotted without them.
+
+The phase diagram takes the errors into account. A point is assigned to a phase
+only if each of `gamma`, `sigma` and `delta` lies inside that phase's range by at
+least 2 standard errors (`CLASSIFICATION_SIGMAS`), it is not that close to
+another phase's boundary, and it passed the equilibration checks. Otherwise it
+is **uncertain**, drawn hollow; a point inside no phase's range is
+**unclassified**, drawn as a cross. `plotphase` writes each point's
+classification, its candidate phases and the reasons for any uncertainty to a
+`.csv` file beside the plot. Range bounds at 0 or 1, the limits of all three
+statistics, are not treated as boundaries. Analyses from older versions, without
+errors or equilibration checks, are classified by the plain ranges, as before.
 
 ## Tests
 
