@@ -1,3 +1,4 @@
+import logging
 import os
 import re
 from subprocess import run
@@ -9,6 +10,11 @@ from bibtools.defaults  import (VOLUME, TIME, PERIOD, BURN, X, Y, BATCH)
 from bibtools.defaults  import (MINIMUM_VOLUME, MATRIX_DIMENSION, SAVE_INTERVAL)
 from bibtools.defaults  import (MINIMUM_VOLUME_VALUE, MATRIX_DIMENSION_VALUE, SAVE_INTERVAL_VALUE)
 from bibtools.defaults  import (OUTPUT_PATH, SEED)
+
+
+class SimulationError(Exception):
+    ''' the simulator executable could not be run or exited with an error '''
+    pass
 
 
 class Configuration(ParameterDict):
@@ -77,7 +83,18 @@ class Configuration(ParameterDict):
         self[OUTPUT_PATH].values = output_path
 
         # pass arguments to simulator
-        run([simulation_exec] + self.to_command_line())
+        command = [simulation_exec] + self.to_command_line()
+        try:
+            result = run(command)
+        except OSError as err:
+            logger = logging.getLogger(__name__)
+            logger.error('unable to run simulator {} ({}); has it been built with ./maker?'.format(simulation_exec, err))
+            raise SimulationError() from err
+
+        if result.returncode != 0:
+            logger = logging.getLogger(__name__)
+            logger.error('simulator exited with status {}'.format(result.returncode))
+            raise SimulationError()
 
 
 

@@ -18,6 +18,8 @@
 
 #include <string>
 #include <iostream>
+#include <exception>
+#include <cstdlib>
 
 int main(int argc, char ** argv)
 {
@@ -62,5 +64,12 @@ int main(int argc, char ** argv)
         std::cerr << "\n";
         std::cerr << ie.what() << " ---> ";
         std::cerr << ie.getReason() << std::endl;
+        return EXIT_FAILURE;
     }
+    catch(std::exception const & e)
+    {
+        std::cerr << "\n\033[1;31merror:\033[0m ---> " << e.what() << std::endl;
+        return EXIT_FAILURE;
+    }
+    return EXIT_SUCCESS;
 }

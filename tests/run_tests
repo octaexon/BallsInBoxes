@@ -4,7 +4,7 @@
 #
 #   ./tests/run_tests
 #
-# C++ compiler: $CXX if set, else c++. Python tests need numpy.
+# C++ compiler: $CXX if set, else c++. Python tests need numpy and matplotlib.
 
 set -e
 
@@ -20,6 +20,12 @@ echo "building C++ tests with $CXX"
 "$CXX" -std=c++11 -O2 -Wall -Wextra -I "$ROOT/src/include" \
     $SOURCES "$ROOT/tests/test_simulator.cpp" -o "$BUILD_DIR/test_simulator"
 "$BUILD_DIR/test_simulator"
+
+# the simulator itself, for the exit-status and end-to-end tests
+echo "building simulator with $CXX"
+"$CXX" -std=c++11 -O2 -Wall -Wextra -I "$ROOT/src/include" \
+    "$ROOT"/src/modules/module_3d/*.cpp -o "$BUILD_DIR/bib3d"
+export BIB_EXEC="$BUILD_DIR/bib3d"
 
 echo "running python tests"
 cd "$ROOT"

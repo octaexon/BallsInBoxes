@@ -58,13 +58,14 @@ def main(argv):
         logger.error('terminating')
         sys.exit(2)
 
+    succeeded = 0
     for row in contents:
         # holds configuration parameters
         cfg = Configuration()
         # load values configuration parameters
         try:
             cfg.set_values_from_dict(row)
-        except (KeyError, ValueError) as err:
+        except (KeyError, ValueError, TypeError) as err:
             logger.warning('skipping configuration')
             continue
 
@@ -87,7 +88,7 @@ def main(argv):
         # load data from input path
         try:
             data.load_nonindexed_samples(full_input_path, cfg[BATCH].values[0])
-        except (OSError, FileNotFoundError, ValueError):
+        except (OSError, FileNotFoundError, ValueError, IndexError):
             logger.warning('skipping configuration')
             continue
 
@@ -106,6 +107,14 @@ def main(argv):
 
         output_file = bibio.generate_analysis_filename(full_output_path, str(cfg[BATCH]))
         bibio.write_analysis_csv(output_file, cfg, analysis)
+
+        succeeded += 1
+
+    # report failure to the caller if any configuration was skipped
+    failed = len(contents) - succeeded
+    if failed:
+        logger.error('{} of {} configurations failed'.format(failed, len(contents)))
+        sys.exit(1)
 
 
 if __name__ == '__main__':

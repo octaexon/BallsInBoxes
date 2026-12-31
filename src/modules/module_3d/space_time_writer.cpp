@@ -8,6 +8,7 @@
 #include <sstream>
 #include <fstream>
 #include <iomanip>
+#include <stdexcept>
 
 SpaceTimeWriter::SpaceTimeWriter(ISpaceTime * st, long writePeriod, std::string const & outputDir, long long zeroCount) :
     st_(st),
@@ -54,6 +55,10 @@ void SpaceTimeWriter::transform(int loser, int gainer, double probability)
         // open a file
         std::ofstream data;
         data.open(fileName);
+        if (!data)
+        {
+            throw std::runtime_error { "cannot open output file " + fileName };
+        }
 
         // write samples to file
         for (auto i : st_->data())
@@ -65,6 +70,11 @@ void SpaceTimeWriter::transform(int loser, int gainer, double probability)
             }
             data << std::endl;
             ++sampleID;
+        }
+        data.close();
+        if (!data)
+        {
+            throw std::runtime_error { "failed writing output file " + fileName };
         }
 
         // record that samples have been written
