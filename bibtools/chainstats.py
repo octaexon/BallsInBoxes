@@ -5,6 +5,7 @@
     autocorrelation                   : normalized autocorrelation function
     integrated_autocorrelation_time   : tau_int with Sokal's automatic window
     mean_with_error                   : mean, its error and tau_int
+    drift                             : difference of the chain's halves, in errors
 
     conventions:
     ------------
@@ -86,12 +87,14 @@ def integrated_autocorrelation_time(x):
     return float(max(taus[window[0]], 1.0 / n))
 
 
-def mean_with_error(x):
+def mean_with_error(x, warn = True):
     ''' mean of correlated samples, with its statistical error
 
         arguments:
         ----------
         x : 1d array of samples, in chain order
+        warn : bool
+            log a warning if there are too few samples per autocorrelation time
 
         returns:
         --------
@@ -107,9 +110,36 @@ def mean_with_error(x):
     tau = integrated_autocorrelation_time(x)
     error = float(np.sqrt(np.var(x, ddof = 1) * tau / n))
 
-    if n < MINIMUM_SAMPLES_PER_TAU * tau:
+    if warn and n < MINIMUM_SAMPLES_PER_TAU * tau:
         logger = logging.getLogger(__name__)
         logger.warning('only {:.0f} samples per autocorrelation time ({:.1f}): '
                        'errors are unreliable, collect more samples'.format(n / tau, tau))
 
     return mean, error, tau
+
+
+def drift(x):
+    ''' how far the chain's two halves disagree
+
+        arguments:
+        ----------
+        x : 1d array of samples, in chain order
+
+        returns:
+        --------
+        z : float
+            |mean(first half) - mean(second half)| in combined standard errors;
+            large values (above ~3) indicate the chain is still drifting, e.g.
+            from too short a burn-in. nan for fewer than 4 samples.
+    '''
+    x = np.asarray(x, dtype = float)
+    n = len(x)
+    if n < 4:
+        return float('nan')
+    first_mean,  first_error,  _ = mean_with_error(x[:n // 2], warn = False)
+    second_mean, second_error, _ = mean_with_error(x[n // 2:], warn = False)
+    difference = abs(first_mean - second_mean)
+    combined   = np.hypot(first_error, second_error)
+    if combined == 0.0:
+        return 0.0 if difference == 0.0 else float('inf')
+    return float(difference / combined)

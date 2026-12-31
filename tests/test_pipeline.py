@@ -204,6 +204,33 @@ class TestAnalysisAndPlots(TempDirTest):
         self.assertEqual(len(glob.glob(os.path.join(project, 'plots', '*.eps'))), 4)
 
 
+@needs_exec
+class TestBurnInCheck(TempDirTest):
+    ''' a chain burned in far too briefly is flagged and not classified '''
+
+    def test_short_burn_in(self):
+        pipeline = Pipeline(self.tmp)
+        project = self.project('p')
+        # starting from a random configuration, 1 period of 20 moves is far
+        # short of the chain's autocorrelation time
+        row = {'volume': '2000', 'time': '20', 'period': '20', 'burn': '1',
+               'x': '0.5', 'y': '1.0', 'batch': '2000', 'rng_seed': '3'}
+
+        for script in ('simulator', 'analyser', 'plotphase'):
+            result = pipeline.run(script, project, [row])
+            self.assertEqual(result.returncode, 0, script + ':\n' + result.stderr.decode())
+            if script == 'analyser':
+                self.assertIn(b'not equilibrated? burn-in of only', result.stderr)
+
+        classifications = glob.glob(os.path.join(project, 'plots', '*.csv'))
+        self.assertEqual(len(classifications), 1)
+        with open(classifications[0]) as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['phase'], 'uncertain')
+        self.assertIn('burn-in', rows[0]['reasons'])
+
+
 class TestExponentWithOldAnalyses(TempDirTest):
     ''' analyses written before errors existed must still plot '''
 

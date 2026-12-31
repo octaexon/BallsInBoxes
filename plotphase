@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 
 import logging
+import os
 import sys
 
-from   bibtools.defaults      import (ANALYSES_DIR, PLOTS_DIR, BATCH)
+from   bibtools.defaults      import (ANALYSES_DIR, PLOTS_DIR, BATCH, UNCERTAIN)
 import bibtools.io            as     bibio
 
 from   bibtools.configuration import Configuration
@@ -102,9 +103,16 @@ def main(argv):
             # incorporates analysis in phase diagram
             diagram.load(analysis, cfg)
 
-        # plot phase diagram
+        # plot phase diagram, with every point's classification alongside
         output_file = bibio.generate_plot_file(base_output_path)
         diagram.plot(output_file)
+        classification_file = os.path.splitext(output_file)[0] + '.csv'
+        diagram.write_csv(classification_file)
+
+        counts = diagram.summary()
+        logger.info('phases : ' + ', '.join('{} {}'.format(n, name) for name, n in sorted(counts.items())))
+        if counts.get(UNCERTAIN.name):
+            logger.warning('{} point(s) uncertain: see {}'.format(counts[UNCERTAIN.name], classification_file))
 
     except RuntimeError:
         logger.error('terminating')

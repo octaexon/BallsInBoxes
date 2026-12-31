@@ -85,11 +85,40 @@ DELTA_TAU        = ParameterKey('delta_tau'       , float, 'DET')
 # error key of each observable
 ERROR_KEYS       = {GAMMA : GAMMA_ERROR, SIGMA : SIGMA_ERROR, DELTA : DELTA_ERROR}
 
+# equilibration checks (see Analysis.equilibration_problems)
+# burn-in length in units of the longest autocorrelation time
+BURN_TAUS        = ParameterKey('burn_taus'       , float, 'BT')
+# difference between the means of the first and second halves of the chain,
+# in standard errors
+GAMMA_DRIFT      = ParameterKey('gamma_drift'     , float, 'GAD')
+SIGMA_DRIFT      = ParameterKey('sigma_drift'     , float, 'SID')
+DELTA_DRIFT      = ParameterKey('delta_drift'     , float, 'DED')
+DRIFT_KEYS       = {GAMMA : GAMMA_DRIFT, SIGMA : SIGMA_DRIFT, DELTA : DELTA_DRIFT}
+
+## RELIABILITY THRESHOLDS ##
+
+# burn-in should last at least this many autocorrelation times
+MINIMUM_BURN_TAUS     = 20.0
+# halves of a chain differing by more than this many standard errors
+# indicate drift: the chain has not equilibrated
+MAXIMUM_DRIFT_SIGMAS  = 3.0
+# a point is assigned to a phase only if each statistic lies inside the phase's
+# range by at least this many standard errors; points nearer a boundary, or
+# failing an equilibration check, are classified as uncertain
+CLASSIFICATION_SIGMAS = 2.0
+# every observable lies in [0, 1]; range bounds at these limits are not
+# boundaries a point could cross
+OBSERVABLE_LIMITS     = {GAMMA : (0.0, 1.0), SIGMA : (0.0, 1.0), DELTA : (0.0, 1.0)}
+
 
 CORRELATED   = ParameterKey('correlated'        , Parameter, 'CORR')
 LOCALIZED    = ParameterKey('localized'         , Parameter, 'LOCA')
 ANTIFERRO    = ParameterKey('antiferromagnetic' , Parameter, 'ANTI')
 DROPLET      = ParameterKey('droplet'           , Parameter, 'DROP')
+# points that cannot be assigned a single phase reliably
+UNCERTAIN    = ParameterKey('uncertain'         , Parameter, 'UNCE')
+# points inside no phase's ranges
+UNCLASSIFIED = ParameterKey('unclassified'      , Parameter, 'UNCL')
 
 
 
@@ -121,3 +150,6 @@ CORRELATED_PLOT_PREFS = {'color' : cm.RdYlGn(255) , 'alpha' : 0.5, 'marker' : (6
 LOCALIZED_PLOT_PREFS  = {'color' : cm.autumn(255) , 'alpha' : 0.5, 'marker' : (4,1)}
 ANTIFERRO_PLOT_PREFS  = {'color' : cm.seismic(50) , 'alpha' : 0.5, 'marker' : (5,1)}
 DROPLET_PLOT_PREFS    = {'color' : cm.seismic(200), 'alpha' : 0.5, 'marker' : (3,1)}
+# uncertain points are drawn hollow, unclassified ones as crosses
+UNCERTAIN_PLOT_PREFS    = {'facecolors' : 'none', 'edgecolors' : 'grey', 'alpha' : 0.9, 'marker' : 'o'}
+UNCLASSIFIED_PLOT_PREFS = {'color' : 'grey', 'alpha' : 0.9, 'marker' : 'x'}

@@ -3,7 +3,7 @@
 import logging
 import sys
 
-from   bibtools.defaults      import (DATA_DIR, ANALYSES_DIR, BATCH)
+from   bibtools.defaults      import (DATA_DIR, ANALYSES_DIR, BATCH, BURN)
 import bibtools.io            as     bibio
 
 from   bibtools.configuration import Configuration
@@ -98,10 +98,14 @@ def main(argv):
 
         # perform analysis
         try:
-            analysis.analyse(data.samples)
+            analysis.analyse(data.samples, cfg[BURN].values[0])
         except (KeyError, ValueError):
             logger.warning('skipping configuration')
             continue
+
+        # the analysis is still saved, but its conclusions may be biased
+        for problem in analysis.equilibration_problems():
+            logger.warning('not equilibrated? {}'.format(problem))
 
         ## SAVE ANALYSIS ##
 
