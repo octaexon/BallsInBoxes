@@ -133,7 +133,9 @@ create_output_directories := $(shell for f in $(modules);                 \
 
 
 # compiler and linker options
-CC  				:= g++-4.8
+# C++ compiler: make's $(CXX), overridable as ./maker CXX=g++-12 or via the
+# environment
+CC  				:= $(CXX)
 STANDARD 			:= -std=c++11
 OPT_LEVEL			:= -O2
 
