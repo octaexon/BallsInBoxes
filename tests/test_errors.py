@@ -22,6 +22,8 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 sys.path.insert(0, ROOT)
 
 from bibtools.configuration import Configuration, SimulationError
+from bibtools.defaults      import (MINIMUM_VOLUME, MINIMUM_VOLUME_VALUE,
+                                    MATRIX_DIMENSION, SAVE_INTERVAL)
 
 BIB_EXEC = os.environ.get('BIB_EXEC')
 needs_exec = unittest.skipUnless(BIB_EXEC and os.path.isfile(BIB_EXEC),
@@ -50,6 +52,37 @@ class TempDirTest(unittest.TestCase):
 
     def tearDown(self):
         shutil.rmtree(self.tmp)
+
+
+class TestConfigurationColumns(unittest.TestCase):
+    ''' configuration columns: required ones must be present, optional ones
+        may be omitted independently of each other '''
+
+    def test_missing_required_column(self):
+        row = dict(CONFIG_ROW)
+        del row['y']
+        with self.assertRaises(KeyError) as ctx:
+            Configuration().set_values_from_dict(row)
+        self.assertIn('y', ctx.exception.args[0])
+
+    def test_all_missing_required_columns_named(self):
+        row = {k: v for k, v in CONFIG_ROW.items() if k not in ('volume', 'batch')}
+        with self.assertRaises(KeyError) as ctx:
+            Configuration().set_values_from_dict(row)
+        self.assertEqual(sorted(ctx.exception.args[0]), ['batch', 'volume'])
+
+    def test_omitted_optional_column_keeps_default(self):
+        cfg = Configuration()
+        cfg.set_values_from_dict(CONFIG_ROW)
+        self.assertEqual(cfg[MINIMUM_VOLUME].values, [MINIMUM_VOLUME_VALUE])
+
+    def test_optional_column_after_omitted_one_is_read(self):
+        # minimum_volume is omitted; the columns after it must still be read
+        # (they used to be silently left at their defaults)
+        cfg = Configuration()
+        cfg.set_values_from_dict(dict(CONFIG_ROW, matrix_dimension = '300', save_interval = '7'))
+        self.assertEqual(cfg[MATRIX_DIMENSION].values, [300])
+        self.assertEqual(cfg[SAVE_INTERVAL].values, [7])
 
 
 class TestConfigurationSimulate(TempDirTest):
@@ -137,6 +170,13 @@ class TestDrivers(TempDirTest):
 
     def test_simulator_with_invalid_config_value(self):
         self.assertFailedCleanly(self.run_driver('simulator', [dict(CONFIG_ROW, volume = 'lots')]))
+
+    def test_simulator_with_missing_column(self):
+        row = dict(CONFIG_ROW)
+        del row['y']
+        result = self.run_driver('simulator', [row])
+        self.assertFailedCleanly(result)
+        self.assertIn(b'missing required parameter(s): y', result.stderr)
 
     def test_analyser_with_insufficient_samples(self):
         # no samples have been simulated

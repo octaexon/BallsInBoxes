@@ -12,6 +12,10 @@ class ParameterDict(OrderedDict):
         super().__init__()
 
 
+    # names of parameters that set_values_from_dict must find; subclasses
+    # override this. Absent parameters not listed keep their current values.
+    required = ()
+
     def set_values_from_dict(self, values):
         ''' sets values of parameters
 
@@ -19,13 +23,26 @@ class ParameterDict(OrderedDict):
             ----------
             values : dict
                 parameter name -> parameter value
+
+            raises:
+            -------
+            KeyError : if any parameter named in self.required is absent
         '''
-        try:
-            for parameter in self.values():
-                parameter.values = values[parameter.key.name]
-        except KeyError:
-            pass
-        except ValueError as err:
+        missing = []
+        for parameter in self.values():
+            name = parameter.key.name
+            if name not in values:
+                if name in self.required:
+                    missing.append(name)
+                continue
+            try:
+                parameter.values = values[name]
+            except ValueError as err:
+                logger = logging.getLogger(__name__)
+                logger.warning('invalid values supplied to parameter')
+                raise err
+
+        if missing:
             logger = logging.getLogger(__name__)
-            logger.warning('invalid values supplied to parameter')
-            raise err 
+            logger.error('missing required parameter(s): {}'.format(', '.join(missing)))
+            raise KeyError(missing)

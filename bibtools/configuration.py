@@ -18,6 +18,10 @@ class SimulationError(Exception):
 
 
 class Configuration(ParameterDict):
+    # columns a configuration file must supply; the rest have defaults or are
+    # set by the driver
+    required = tuple(key.name for key in (VOLUME, TIME, PERIOD, BURN, X, Y, BATCH))
+
     def __init__(self):
         # initialize empty ParameterDict
         super().__init__()
