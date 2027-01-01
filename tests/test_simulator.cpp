@@ -4,7 +4,8 @@
 // tests for the simulator:
 //   1. the random initial configuration has the requested total volume and
 //      respects the minimum slice volume, for every minimum volume
-//   2. the writer keeps every sample: no file overwrites another
+//   2. the writer keeps every sample: no file overwrites another; binary
+//      files hold the same samples as csv files
 //   3. a run is reproducible from its seed, and different seeds differ
 //   4. the chain samples the exact distribution: for small systems every
 //      configuration is enumerated and its exact probability compared with
@@ -13,29 +14,26 @@
 // built and run by tests/run_tests
 //
 
-#include "space_time.h"
-#include "space_time_sampler.h"
-#include "space_time_writer.h"
+#include "chain.h"
 #include "weight.h"
-#include "transfer_factors.h"
-#include "acceptance_probability.h"
-#include "metropolis_hastings.h"
-#include "random_engine.h"
+#include "writer.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <dirent.h>
 #include <unistd.h>
 #include <fstream>
 #include <iostream>
 #include <map>
-#include <memory>
 #include <numeric>
 #include <set>
 #include <sstream>
 #include <string>
 #include <vector>
+
+#include <zlib.h>
 
 static int failures = 0;
 
@@ -93,8 +91,9 @@ void testInitialVolume()
         // repeat: the initial configuration is random
         for (int trial = 0; trial < 200; ++trial)
         {
-            SpaceTime st { volume, slices, minVolume, 0LL, std::vector<long> {}, engine };
-            std::vector<long> const & config = st.data()[0];
+            TransferFactors factors { 0.0, 0.0, 10 };
+            Chain chain { volume, slices, minVolume, factors, engine };
+            std::vector<long> const & config = chain.volumes();
 
             long total = std::accumulate(config.begin(), config.end(), 0L);
             long smallest = *std::min_element(config.begin(), config.end());
@@ -145,24 +144,21 @@ std::string readAll(std::string const & dir)
 
 
 void runChain(std::string const & dir, long long sampleCount, long writePeriod, long long zeroCount,
-              unsigned long long seed = 1)
+              unsigned long long seed = 1, Format format = Format::Csv, long volume = 200)
 {
-    long const volume = 200;
     int  const slices = 10;
     long const samplePeriod = 5;
 
     RandomEngine engine { seed };
-    AcceptanceProbability ap { new TransferFactors { new Weight { Point { 0.5, 0.5 } }, 50 } };
-    SpaceTimeWriter sw
+    TransferFactors factors { 0.5, 0.5, 50 };
+    Chain chain { volume, slices, 1, factors, engine };
+    SampleWriter writer { dir, zeroCount + 1, writePeriod, format };
+    for (long long s = 0; s < sampleCount; ++s)
     {
-        new SpaceTimeSampler
-        {
-            new SpaceTime { volume, slices, 1, sampleCount * samplePeriod, std::vector<long> {}, engine },
-            samplePeriod
-        },
-        writePeriod, dir, zeroCount
-    };
-    metropolisHastings(sw, ap, engine);
+        for (long m = 0; m < samplePeriod; ++m) { chain.step(); }
+        writer.add(chain.volumes());
+    }
+    writer.finish();
 }
 
 
@@ -194,6 +190,95 @@ void testWriterKeepsAllSamples()
 }
 
 
+// names of the files of a directory with the given suffix, sorted
+std::vector<std::string> filesEnding(std::string const & dir, std::string const & suffix)
+{
+    std::vector<std::string> names;
+    DIR * d = opendir(dir.c_str());
+    if (!d) { return names; }
+    while (dirent * entry = readdir(d))
+    {
+        std::string name = entry->d_name;
+        if (name.size() >= suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0)
+        {
+            names.push_back(name);
+        }
+    }
+    closedir(d);
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+std::uint64_t littleEndian(std::vector<unsigned char> const & bytes, std::size_t at, int width)
+{
+    std::uint64_t value = 0;
+    for (int b = width - 1; b >= 0; --b) { value = (value << 8) | bytes[at + b]; }
+    return value;
+}
+
+// decodes the binary files of a directory into csv lines, with each file's
+// name, as readAll gives for csv files; checks each header
+std::string readAllBinary(std::string const & dir, int expectedWidth)
+{
+    std::string all;
+    for (auto const & name : filesEnding(dir, ".bin.gz"))
+    {
+        gzFile in = gzopen((dir + "/" + name).c_str(), "rb");
+        std::vector<unsigned char> bytes;
+        unsigned char buffer[65536];
+        int n;
+        while (in && (n = gzread(in, buffer, sizeof buffer)) > 0) { bytes.insert(bytes.end(), buffer, buffer + n); }
+        if (in) { gzclose(in); }
+
+        CHECK(bytes.size() >= 32 && std::string(bytes.begin(), bytes.begin() + 4) == "BIBS", name + ": header");
+        if (bytes.size() < 32) { return all; }
+        std::uint64_t version = littleEndian(bytes, 4, 4), slices = littleEndian(bytes, 8, 4);
+        int width = static_cast<int>(littleEndian(bytes, 12, 4));
+        std::uint64_t first = littleEndian(bytes, 16, 8), count = littleEndian(bytes, 24, 8);
+        CHECK(version == 1, name + ": version");
+        CHECK(width == expectedWidth, name + ": bytes per volume " + std::to_string(width));
+        CHECK(bytes.size() == 32 + count * slices * width, name + ": length");
+        if (bytes.size() != 32 + count * slices * width) { return all; }
+
+        // the csv file of the same samples would have this name
+        all += name.substr(0, name.size() - 7) + ".csv\n";
+        for (std::uint64_t s = 0; s < count; ++s)
+        {
+            all += std::to_string(first + s);
+            for (std::uint64_t t = 0; t < slices; ++t)
+            {
+                all += "," + std::to_string(littleEndian(bytes, 32 + (s * slices + t) * width, width));
+            }
+            all += "\n";
+        }
+    }
+    return all;
+}
+
+
+void testBinaryMatchesCsv()
+{
+    // volumes below 65536 are stored in 2 bytes, larger ones in 4
+    for (long volume : { 200L, 700000L })
+    {
+        std::string csv = makeTempDir(), binary = makeTempDir();
+        CHECK(!csv.empty() && !binary.empty(), "could not create temporary directories");
+        if (csv.empty() || binary.empty()) { return; }
+
+        runChain(csv,    23, 10, 4, 99, Format::Csv,    volume);
+        runChain(binary, 23, 10, 4, 99, Format::Binary, volume);
+
+        std::string a = readAll(csv), b = readAllBinary(binary, volume < 65536 ? 2 : 4);
+        CHECK(!a.empty(), "csv chain wrote no samples");
+        CHECK(a == b, "binary files do not hold the csv files' samples, volume " + std::to_string(volume));
+        CHECK(filesEnding(binary, ".bin.gz").size() == 3, "expected 3 binary files");
+
+        removeDir(csv);
+        removeDir(binary);
+    }
+}
+
+
 void testReproducibleFromSeed()
 {
     std::string first = makeTempDir(), second = makeTempDir(), other = makeTempDir();
@@ -213,41 +298,6 @@ void testReproducibleFromSeed()
     removeDir(second);
     removeDir(other);
 }
-
-
-// counts the configuration after every `period` attempted moves
-class CountingSpaceTime : public ISpaceTime
-{
-    public:
-        CountingSpaceTime(ISpaceTime * st, long period) : st_(st), period_(period) {}
-
-        void transform(int loser, int gainer, double probability) override
-        {
-            st_->transform(loser, gainer, probability);
-            if (st_->counter() % period_ == 0)
-            {
-                ++counts_[st_->data()[0]];
-                ++total_;
-            }
-        }
-
-        bool acquired() const override { return st_->acquired(); }
-        std::vector<std::vector<long>> const & data() const override { return st_->data(); }
-        long const & slice(int index) const override { return st_->slice(index); }
-        int const & sliceCount() const override { return st_->sliceCount(); }
-        long long const & count() const override { return st_->count(); }
-        long long const & counter() const override { return st_->counter(); }
-        void tidyup() override {}
-
-        std::map<std::vector<long>, long long> const & counts() const { return counts_; }
-        long long total() const { return total_; }
-
-    private:
-        std::unique_ptr<ISpaceTime> st_;
-        long period_;
-        std::map<std::vector<long>, long long> counts_;
-        long long total_ { 0 };
-};
 
 
 // every assignment of `volume` to `slices` slices, each at least minVolume
@@ -277,7 +327,7 @@ void compositions(long volume, int slices, long minVolume,
 // total variation distance between the chain's empirical distribution and
 // the exact one, P(n) proportional to exp(sum_t w(n_t, n_{t+1})) with
 // periodic time
-double distributionDistance(long volume, int slices, int minVolume, Point const & point,
+double distributionDistance(long volume, int slices, int minVolume, double x, double y,
                             long matrixDimension, long long samples, unsigned long long seed,
                             std::size_t & stateCount)
 {
@@ -286,12 +336,11 @@ double distributionDistance(long volume, int slices, int minVolume, Point const 
     compositions(volume, slices, minVolume, prefix, states);
     stateCount = states.size();
 
-    Weight w { point };
     std::vector<double> logWeights;
     for (auto const & n : states)
     {
         double logWeight = 0.0;
-        for (int t = 0; t < slices; ++t) { logWeight += w(n[t], n[(t + 1) % slices]); }
+        for (int t = 0; t < slices; ++t) { logWeight += weight(n[t], n[(t + 1) % slices], x, y); }
         logWeights.push_back(logWeight);
     }
     double maxLog = *std::max_element(logWeights.begin(), logWeights.end());
@@ -301,46 +350,47 @@ double distributionDistance(long volume, int slices, int minVolume, Point const 
     // sample after many moves per slice, so successive samples are nearly independent
     long const period = 4L * slices;
     RandomEngine engine { seed };
-    AcceptanceProbability ap { new TransferFactors { new Weight { point }, matrixDimension } };
-    CountingSpaceTime counter
+    TransferFactors factors { x, y, matrixDimension };
+    Chain chain { volume, slices, minVolume, factors, engine };
+    std::map<std::vector<long>, long long> counts;
+    for (long long s = 0; s < samples; ++s)
     {
-        new SpaceTime { volume, slices, minVolume, samples * period, std::vector<long> {}, engine },
-        period
-    };
-    metropolisHastings(counter, ap, engine);
+        for (long m = 0; m < period; ++m) { chain.step(); }
+        ++counts[chain.volumes()];
+    }
 
     double distance = 0.0;
     std::size_t visited = 0;
     for (std::size_t s = 0; s < states.size(); ++s)
     {
-        auto found = counter.counts().find(states[s]);
-        long long count = (found == counter.counts().end()) ? 0 : found->second;
-        if (found != counter.counts().end()) { ++visited; }
+        auto found = counts.find(states[s]);
+        long long count = (found == counts.end()) ? 0 : found->second;
+        if (found != counts.end()) { ++visited; }
         double exact = std::exp(logWeights[s] - maxLog) / norm;
-        double empirical = static_cast<double>(count) / counter.total();
+        double empirical = static_cast<double>(count) / samples;
         distance += std::fabs(empirical - exact);
     }
     // a state outside the enumeration would be a violated constraint
-    CHECK(visited == counter.counts().size(), "chain visited a configuration outside the state space");
+    CHECK(visited == counts.size(), "chain visited a configuration outside the state space");
     return 0.5 * distance;
 }
 
 
 void testExactDistribution()
 {
-    struct Case { long volume; int slices; int minVolume; Point point; long matrixDimension; char const * what; };
+    struct Case { long volume; int slices; int minVolume; double x, y; long matrixDimension; char const * what; };
     std::vector<Case> cases
     {
         // three slices: every move is between neighbours, including across
         // the periodic boundary
-        {  7, 3, 1, Point {  0.5,  0.5 }, 50, "T=3" },
+        {  7, 3, 1,  0.5,  0.5, 50, "T=3" },
         // four and five slices: neighbouring and non-neighbouring moves
-        {  9, 4, 1, Point {  0.3,  1.0 }, 50, "T=4" },
-        { 10, 5, 1, Point {  1.0, -0.5 }, 50, "T=5" },
+        {  9, 4, 1,  0.3,  1.0, 50, "T=4" },
+        { 10, 5, 1,  1.0, -0.5, 50, "T=5" },
         // minimum volume above 1
-        { 12, 4, 2, Point {  0.5,  2.0 }, 50, "T=4, minimum volume 2" },
+        { 12, 4, 2,  0.5,  2.0, 50, "T=4, minimum volume 2" },
         // weight tables smaller than the volumes: factors computed on the fly
-        {  9, 4, 1, Point {  0.3,  1.0 },  4, "T=4, small weight tables" },
+        {  9, 4, 1,  0.3,  1.0,  4, "T=4, small weight tables" },
     };
 
     long long const samples = 1200000;
@@ -351,7 +401,7 @@ void testExactDistribution()
     for (auto const & c : cases)
     {
         std::size_t states = 0;
-        double distance = distributionDistance(c.volume, c.slices, c.minVolume, c.point,
+        double distance = distributionDistance(c.volume, c.slices, c.minVolume, c.x, c.y,
                                                c.matrixDimension, samples, 2027, states);
         std::cout << "  exact distribution, " << c.what << ": " << states
                   << " states, total variation distance " << distance << "\n";
@@ -366,6 +416,7 @@ int main()
     testInitialVolume();
     testWriterKeepsAllSamples();
     testReproducibleFromSeed();
+    testBinaryMatchesCsv();
     testExactDistribution();
 
     if (failures)

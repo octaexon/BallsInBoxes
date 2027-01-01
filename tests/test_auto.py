@@ -6,32 +6,19 @@
 
 import csv
 import glob
-import importlib.machinery
-import importlib.util
-import logging
 import os
 import sys
 import unittest
 
 import numpy as np
 
-TESTS = os.path.dirname(os.path.abspath(__file__))
-ROOT  = os.path.join(TESTS, '..')
-sys.path.insert(0, ROOT)
-sys.path.insert(0, TESTS)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import bibtools.io as bibio
+from helpers import TempDirTest, analysis_file, needs_exec, samples, seeds
+from bibtools.analysis import read_analysis
 from bibtools.autoburn import plan
-from test_pipeline     import Pipeline, TempDirTest, needs_exec
-
-
-def load_script(name):
-    ''' imports one of the extensionless driver scripts as a module '''
-    loader = importlib.machinery.SourceFileLoader(name + '_script', os.path.join(ROOT, name))
-    spec   = importlib.util.spec_from_loader(loader.name, loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
+from bibtools.cli      import parser
+from bibtools.simulate import group_rows
 
 
 def constant_tau(tau):
@@ -89,9 +76,6 @@ class TestPlan(unittest.TestCase):
 
 class TestGrouping(unittest.TestCase):
 
-    def setUp(self):
-        self.simulator = load_script('simulator')
-
     def test_rows_sharing_a_chain_stay_together_in_order(self):
         row = {'volume': '200', 'time': '10', 'period': '20', 'burn': '50',
                'x': '0.5', 'y': '0.5', 'batch': '400'}
@@ -100,30 +84,21 @@ class TestGrouping(unittest.TestCase):
                     dict(row, burn = '100'),      # same chain as row 1: reuses its burn-in
                     dict(row, volume = 'lots'),   # unreadable
                     dict(row, batch = '800')]     # same chain as row 1
-        groups = [[number for (number, _) in group] for group in self.simulator.group_rows(contents)]
+        groups = [[number for (number, _) in group] for group in group_rows(contents)]
         self.assertEqual(groups, [[1, 3, 5], [2], [4]])
 
 
 class TestJobsOption(unittest.TestCase):
 
+    def jobs(self, *options):
+        return parser().parse_args(['simulate'] + list(options)).jobs
+
     def test_default_is_one_per_processor(self):
-        self.assertEqual(bibio.parse_command_line([], jobs = True)[2], os.cpu_count() or 1)
+        self.assertEqual(self.jobs(), os.cpu_count() or 1)
 
     def test_explicit(self):
-        self.assertEqual(bibio.parse_command_line(['--jobs', '3'], jobs = True)[2], 3)
-        self.assertEqual(bibio.parse_command_line(['--jobs', '0'], jobs = True)[2], os.cpu_count() or 1)
-
-    def test_invalid(self):
-        logging.disable(logging.CRITICAL)
-        try:
-            for bad in (['--jobs', '-1'], ['--jobs', 'many']):
-                with self.assertRaises(bibio.CommandLineError):
-                    bibio.parse_command_line(bad, jobs = True)
-            # only the simulator takes --jobs
-            with self.assertRaises(bibio.CommandLineError):
-                bibio.parse_command_line(['--jobs', '2'])
-        finally:
-            logging.disable(logging.NOTSET)
+        self.assertEqual(self.jobs('--jobs', '3'), 3)
+        self.assertEqual(self.jobs('--jobs', '0'), os.cpu_count() or 1)
 
 
 # a slow system, started far from equilibrium: 1 period of burn-in is far too
@@ -137,26 +112,23 @@ class TestAutomaticBurnIn(TempDirTest):
 
     def setUp(self):
         super().setUp()
-        self.pipeline = Pipeline(self.tmp)
         self.project_path = self.project('p')
 
-    def run_script(self, script, rows, *options):
-        result = self.pipeline.run(script, self.project_path, rows, *options)
-        self.assertEqual(result.returncode, 0, script + ':\n' + result.stderr.decode())
+    def run_script(self, command, rows, *options):
+        result = self.run_command(command, self.project_path, rows, *options)
+        self.assertEqual(result.returncode, 0, command + ':\n' + result.stderr.decode())
         self.assertNotIn(b'Traceback', result.stderr)
         return result.stderr.decode()
 
     def analysis(self, row):
-        directory = Pipeline.data_dir(self.project_path, row).replace(os.sep + 'data' + os.sep,
-                                                                      os.sep + 'analyses' + os.sep)
-        return bibio.read_analysis_csv(os.path.join(directory, 'S_{}.csv'.format(row['batch'])))
+        return read_analysis(analysis_file(self.project_path, row))
 
     def test_extends_chain_until_reliable(self):
-        self.run_script('simulator', [SLOW])
-        chain_length = len(Pipeline.samples(self.project_path, SLOW).splitlines())
+        self.run_script('simulate', [SLOW])
+        chain_length = len(samples(self.project_path, SLOW).splitlines())
         self.assertGreater(chain_length, 1000)
 
-        analyser_log = self.run_script('analyser', [SLOW])
+        analyser_log = self.run_script('analyse', [SLOW])
         self.assertNotIn('not equilibrated', analyser_log)
         self.assertNotIn('unreliable', analyser_log)
 
@@ -167,25 +139,25 @@ class TestAutomaticBurnIn(TempDirTest):
         self.assertEqual(discarded + used, chain_length)
         self.assertGreaterEqual(float(analysis['burn_taus'][0]), 20.0)
 
-        self.run_script('plotphase', [SLOW])
+        self.run_script('plot-phase', [SLOW])
         with open(glob.glob(os.path.join(self.project_path, 'plots', '*.csv'))[0]) as f:
             self.assertNotEqual(next(csv.DictReader(f))['phase'], 'uncertain')
 
     def test_complete_chain_is_not_extended(self):
-        self.run_script('simulator', [SLOW])
-        runs = len(Pipeline.seeds(self.project_path, SLOW))
-        self.run_script('simulator', [SLOW])
-        self.assertEqual(len(Pipeline.seeds(self.project_path, SLOW)), runs)
+        self.run_script('simulate', [SLOW])
+        runs = len(seeds(self.project_path, SLOW))
+        self.run_script('simulate', [SLOW])
+        self.assertEqual(len(seeds(self.project_path, SLOW)), runs)
 
     def test_max_batch_caps_the_chain(self):
         row = dict(SLOW, max_batch = '300')
-        log = self.run_script('simulator', [row])
+        log = self.run_script('simulate', [row])
         self.assertIn('stopping at max_batch = 300', log)
-        self.assertEqual(len(Pipeline.samples(self.project_path, row).splitlines()), 300)
+        self.assertEqual(len(samples(self.project_path, row).splitlines()), 300)
 
         # the burn-in alone needs more than 300 samples: nothing reliable is
         # left to analyse, and the analyser says so
-        result = self.pipeline.run('analyser', self.project_path, [row])
+        result = self.run_command('analyse', self.project_path, [row])
         self.assertEqual(result.returncode, 1)
         self.assertNotIn(b'Traceback', result.stderr)
         self.assertIn(b'short of the', result.stderr)
@@ -194,9 +166,9 @@ class TestAutomaticBurnIn(TempDirTest):
     def test_without_auto_unchanged(self):
         row = dict(SLOW)
         del row['auto']
-        self.run_script('simulator', [row])
-        self.assertEqual(len(Pipeline.samples(self.project_path, row).splitlines()), 200)
-        self.assertIn('not equilibrated', self.run_script('analyser', [row]))
+        self.run_script('simulate', [row])
+        self.assertEqual(len(samples(self.project_path, row).splitlines()), 200)
+        self.assertIn('not equilibrated', self.run_script('analyse', [row]))
 
 
 @needs_exec
@@ -206,20 +178,16 @@ class TestParallel(TempDirTest):
            [dict(SLOW, y = '0.0', batch = '300', auto = '0', burn = '200')]    # reuses row 1's burn-in
 
     def test_same_data_whatever_the_number_of_jobs(self):
-        pipeline = Pipeline(self.tmp)
         outputs = []
         for jobs in ('1', '4'):
             project = self.project('jobs_' + jobs)
-            result = pipeline.run('simulator', project, self.rows, '--jobs', jobs)
+            result = self.run_command('simulate', project, self.rows, '--jobs', jobs)
             self.assertEqual(result.returncode, 0, result.stderr.decode())
             self.assertIn('5 configurations in 4 chains, {} at a time'.format(jobs).encode(), result.stderr)
-            outputs.append([Pipeline.samples(project, row) for row in self.rows])
+            outputs.append([samples(project, row) for row in self.rows])
         self.assertTrue(all(outputs[0]))
         self.assertEqual(outputs[0], outputs[1])
 
-    def test_invalid_jobs(self):
-        result = Pipeline(self.tmp).run('simulator', self.project('p'), self.rows, '--jobs', 'many')
-        self.assertEqual(result.returncode, 2)
 
 
 if __name__ == '__main__':

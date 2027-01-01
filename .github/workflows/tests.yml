@@ -27,14 +27,14 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
+      - name: Install zlib
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y zlib1g-dev
+
       - name: Install Python dependencies
-        run: python -m pip install numpy matplotlib
+        run: python -m pip install -r requirements.txt
 
-      - name: Build with maker
-        run: ./maker CXX=${{ matrix.cxx }}
-
-      - name: Run tests
+      - name: Build and run the tests
         env:
-          CXX: ${{ matrix.cxx }}
           MPLBACKEND: Agg
-        run: ./tests/run_tests
+        run: make test CXX=${{ matrix.cxx }}

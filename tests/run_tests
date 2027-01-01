@@ -2,31 +2,21 @@
 #
 # builds and runs the test suite
 #
-#   ./tests/run_tests
+#   ./tests/run_tests          (or: make test)
 #
-# C++ compiler: $CXX if set, else c++. Python tests need numpy and matplotlib.
+# C++ compiler: $CXX if set, else make's default. Python tests need numpy and
+# matplotlib.
 
 set -e
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-CXX="${CXX:-c++}"
-BUILD_DIR="$(mktemp -d)"
-trap 'rm -rf "$BUILD_DIR"' EXIT
+cd "$ROOT"
 
-# every module source except main.cpp, plus the test driver
-SOURCES=$(ls "$ROOT"/src/modules/module_3d/*.cpp | grep -v '/main\.cpp$')
+make --no-print-directory bin/bib3d bin/test_simulator ${CXX:+CXX="$CXX"}
 
-echo "building C++ tests with $CXX"
-"$CXX" -std=c++11 -O2 -Wall -Wextra -I "$ROOT/src/include" \
-    $SOURCES "$ROOT/tests/test_simulator.cpp" -o "$BUILD_DIR/test_simulator"
-"$BUILD_DIR/test_simulator"
-
-# the simulator itself, for the exit-status and end-to-end tests
-echo "building simulator with $CXX"
-"$CXX" -std=c++11 -O2 -Wall -Wextra -I "$ROOT/src/include" \
-    "$ROOT"/src/modules/module_3d/*.cpp -o "$BUILD_DIR/bib3d"
-export BIB_EXEC="$BUILD_DIR/bib3d"
+echo "running C++ tests"
+bin/test_simulator
 
 echo "running python tests"
-cd "$ROOT"
+export BIB_EXEC="$ROOT/bin/bib3d"
 python3 -m unittest discover -s tests -v

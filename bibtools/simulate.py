@@ -1,0 +1,237 @@
+''' runs the simulator, bin/bib3d, to build each configuration's chain
+
+    A chain's first sample, ID 1, is its configuration after the burn-in;
+    the rest follow at intervals of period moves. A chain is built from, in
+    order of preference:
+      1. its own data: it is extended from its last sample;
+      2. the chain of the same volume, slices, period and point with the
+         longest shorter burn-in: its last sample is burned in the rest of
+         the way;
+      3. a random configuration, burned in for burn periods.
+    With auto, the chain is then extended until it is long enough for its own
+    autocorrelation time (bibtools.autoburn), or reaches max_batch samples.
+
+    Every run of the simulator has its own seed, recorded in the data
+    directory's seeds file; with rng_seed, the seed is derived from rng_seed,
+    the chain and the run's first sample, so the same configuration file
+    reproduces the same data.
+'''
+
+import hashlib
+import logging
+import math
+import os
+import re
+import secrets
+import subprocess
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+
+from bibtools.autoburn import plan
+from bibtools.config   import Config, ConfigError
+from bibtools.data     import SEEDS_FILE, DataError, last_sample, load_chain
+
+
+# with auto, each extension aims this far past the currently estimated need,
+# since the estimate of tau usually grows as the chain does
+AUTO_OVERSHOOT = 1.25
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+class SimulationError(Exception):
+    ''' the simulator could not be run, or failed '''
+
+
+def find_executable():
+    ''' the simulator: $BIB_EXEC if set, else bin/bib3d of this repository '''
+    return os.environ.get('BIB_EXEC') or os.path.join(ROOT, 'bin', 'bib3d')
+
+
+def run_seed(config, first_sample_id):
+    ''' the seed of the run writing samples from first_sample_id: derived
+        from rng_seed if set, else random; in [0, 2**63) '''
+    if config.rng_seed is None:
+        return secrets.randbits(63)
+    material = '|'.join([str(config.rng_seed), config.chain_identity(), str(first_sample_id)])
+    return int.from_bytes(hashlib.sha256(material.encode()).digest()[:8], 'big') >> 1
+
+
+def run_simulator(executable, config, directory, samples, period, start = None):
+    ''' runs the simulator once, appending samples to a chain's directory
+
+        arguments:
+        ----------
+        samples, period : int
+            samples to write, and attempted moves before each
+        start : (id, volumes), optional
+            the configuration to start from, and its sample ID; the samples
+            written are numbered from id + 1. Random if absent, numbered from 1.
+
+        raises:
+        -------
+        SimulationError
+    '''
+    first_sample_id = (start[0] if start else 0) + 1
+    seed = run_seed(config, first_sample_id)
+    command = [executable,
+               '--volume', str(config.volume), '--slices', str(config.time), '--period', str(period),
+               '--x', str(config.x), '--y', str(config.y), '--samples', str(samples),
+               '--min-volume', str(config.minimum_volume), '--table-size', str(config.matrix_dimension),
+               '--per-file', str(config.save_interval), '--format', config.format,
+               '--seed', str(seed), '--output', directory]
+    if start:
+        command += ['--start-id', str(start[0]), '--start', ','.join(str(v) for v in start[1])]
+
+    try:
+        result = subprocess.run(command)
+    except OSError as err:
+        raise SimulationError('unable to run simulator {} ({}); has it been built with make?'
+                              .format(executable, err)) from None
+    if result.returncode != 0:
+        raise SimulationError('simulator exited with status {}'.format(result.returncode))
+
+    seeds_file = os.path.join(directory, SEEDS_FILE)
+    new_file = not os.path.exists(seeds_file)
+    with open(seeds_file, 'a') as f:
+        if new_file:
+            f.write('first_sample_id\tsamples\tperiod\trun_seed\trng_seed\ttime\n')
+        f.write('\t'.join([str(first_sample_id), str(samples), str(period), str(seed),
+                           '' if config.rng_seed is None else str(config.rng_seed),
+                           datetime.now().isoformat(timespec = 'seconds')]) + '\n')
+
+
+def shorter_burn_in(config, data_dir):
+    ''' the last sample of the same chain with the longest shorter burn-in,
+        as (burn, volumes), or None '''
+    pattern = re.compile(re.escape(config.parameters_dir(burn = 0)[:-1]) + r'(\d+)$')
+    candidates = []
+    for name in os.listdir(data_dir):
+        match = pattern.match(name)
+        if match and int(match.group(1)) < config.burn:
+            candidates.append(int(match.group(1)))
+    for burn in sorted(candidates, reverse = True):
+        try:
+            last = last_sample(config.directory(data_dir, burn))
+        except (OSError, DataError):
+            logging.getLogger(__name__).warning('unusable data of burn-in {}: trying the next'.format(burn))
+            continue
+        if last:
+            return burn, last[1]
+    return None
+
+
+def build_chain(config, executable, data_dir, log):
+    ''' burns in and samples one configuration's chain; raises
+        SimulationError, DataError or OSError '''
+    directory = config.directory(data_dir)
+    os.makedirs(directory, exist_ok = True)
+
+    last = last_sample(directory)
+    if last is None:
+        seed = shorter_burn_in(config, data_dir)
+        if seed is None:
+            run_simulator(executable, config, directory, 1, config.period * config.burn)
+        else:
+            burn, volumes = seed
+            log.info('continuing the burn-in of {} periods'.format(burn))
+            run_simulator(executable, config, directory, 1, config.period * (config.burn - burn), (0, volumes))
+        last = last_sample(directory)
+
+    if last[0] < config.batch:
+        run_simulator(executable, config, directory, config.batch - last[0], config.period, last)
+
+    if not config.auto:
+        return
+    # automatic burn-in and sample count: extend the chain until it is long
+    # enough for its own autocorrelation time
+    while True:
+        _, chain = load_chain(directory)
+        p = plan(chain, config.burn, config.batch)
+        log.info('auto : {} samples, tau {:.1f}, discarding {}, needs {}'
+                 .format(len(chain), p.tau, p.discard, p.needed))
+        if p.done:
+            return
+        if len(chain) >= config.max_samples():
+            log.warning('auto : stopping at max_batch = {} samples, short of the {} needed; '
+                        'raise max_batch or period'.format(config.max_samples(), p.needed))
+            return
+        target = min(config.max_samples(), math.ceil(AUTO_OVERSHOOT * p.needed))
+        last = last_sample(directory)
+        if target <= last[0]:
+            # sample IDs with gaps: the chain is shorter than its last ID
+            raise DataError('chain of {} samples ends at sample {}'.format(len(chain), last[0]))
+        run_simulator(executable, config, directory, target - last[0], config.period, last)
+
+
+class RowLogger(logging.LoggerAdapter):
+    ''' prefixes messages with the configuration's row, as rows run concurrently '''
+    def process(self, msg, kwargs):
+        return '[row {}] {}'.format(self.extra['row'], msg), kwargs
+
+
+def simulate_row(number, row, executable, data_dir):
+    ''' builds the chain of one configuration row; returns whether it succeeded '''
+    log = RowLogger(logging.getLogger(__name__), {'row': number})
+    try:
+        config = Config.from_row(row)
+    except ConfigError as err:
+        log.error('skipping configuration: {}'.format(err))
+        return False
+
+    log.info(config)
+    start_time = datetime.now()
+    try:
+        build_chain(config, executable, data_dir, log)
+    except (SimulationError, DataError, OSError) as err:
+        log.error('skipping configuration: {}'.format(err))
+        return False
+    log.info('duration   : {}'.format(datetime.now() - start_time))
+    return True
+
+
+def simulate_group(rows, executable, data_dir):
+    ''' simulates rows one after another; returns how many succeeded '''
+    succeeded = 0
+    for (number, row) in rows:
+        try:
+            succeeded += simulate_row(number, row, executable, data_dir)
+        except Exception:
+            # an unexpected error fails this row only, not the rows running alongside
+            RowLogger(logging.getLogger(__name__), {'row': number}).exception('skipping configuration')
+    return succeeded
+
+
+def group_rows(rows):
+    ''' groups rows, numbered from 1, that share a chain key
+
+        Rows with the same volume, slices, period and point may reuse each
+        other's burn-in, so they run one after another in their original
+        order; with rng_seed, the data are then the same however many jobs
+        run. Rows that cannot be read form their own group, and fail there.
+    '''
+    groups = OrderedDict()
+    for number, row in enumerate(rows, start = 1):
+        try:
+            key = Config.from_row(row).chain_key()
+        except ConfigError:
+            key = ('unreadable', number)
+        groups.setdefault(key, []).append((number, row))
+    return list(groups.values())
+
+
+def simulate(rows, data_dir, jobs, executable = None):
+    ''' builds the chains of every row, jobs at a time; returns how many failed '''
+    executable = executable or find_executable()
+    os.makedirs(data_dir, exist_ok = True)
+    groups = group_rows(rows)
+    jobs = max(1, min(jobs, len(groups)))
+    logger = logging.getLogger(__name__)
+    logger.info('simulating {} configurations in {} chains, {} at a time'.format(len(rows), len(groups), jobs))
+
+    start_time = datetime.now()
+    with ThreadPoolExecutor(max_workers = jobs) as pool:
+        succeeded = sum(pool.map(lambda group: simulate_group(group, executable, data_dir), groups))
+    logger.info('total duration : {}'.format(datetime.now() - start_time))
+    return len(rows) - succeeded

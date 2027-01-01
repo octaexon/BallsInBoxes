@@ -13,29 +13,44 @@ Results of the analysis are presented in:
 
 1. Either download or clone the repository.
 2. Move to code root directory: `cd BallsInBoxes`
-3. Run: `./maker`
-to compile the C++11 source code into `bin/bib3d`.
-4. Install the Python dependencies: `pip install numpy matplotlib`
-(the tools require Python 3).
+3. Run: `make`
+to compile the C++17 simulator into `bin/bib3d`. It needs zlib, which macOS
+provides; on Debian or Ubuntu, install `zlib1g-dev`.
+4. Install the Python dependencies: `pip install -r requirements.txt`
+(numpy and matplotlib; Python 3.10 or later).
 
-##### Note:
-`maker` uses the system C++ compiler (make's `$(CXX)`). To choose another, run
-e.g. `./maker CXX=g++-12`. `./maker clean` removes the build.
+`make` uses the system C++ compiler; to choose another, run e.g.
+`make CXX=g++-14`. `make clean` removes the build.
 
 ## Usage
 
-`simulator` simulates and saves the sampling data. It is generally run as:
+Everything is run through one command, `./bib`:
 ```bash
-./simulator --project path/to/project --config path/to/config
+./bib simulate      --project path/to/project --config path/to/config [--jobs n]
+./bib analyse       --project path/to/project --config path/to/config
+./bib plot-phase    --project path/to/project --config path/to/config
+./bib plot-exponent --project path/to/project --config path/to/config
+./bib convert       --project path/to/project --config path/to/config [--to csv]
 ```
-Output is placed in a project `data` subdirectory, under one directory per
-configuration. Each data file is named by the ID of its first sample (e.g.
-`000000000001.csv`); each row holds a sample ID followed by the slice volumes.
-Older data directories with timestamp-named files are still read correctly:
-samples are always ordered by sample ID. Rerunning `simulator` resumes a chain
+(`python3 -m bibtools` is the same as `./bib`, and the older commands
+`./simulator`, `./analyser`, `./plotphase` and `./plotexponent` still work.)
+`./bib simulate` simulates and saves the sampling data, placing it in a project
+`data` subdirectory, under one directory per configuration. Each data file is
+named by the ID of its first sample, e.g. `000000000001.bin.gz`. By default the
+files are gzip-compressed binary, about 4 times smaller than csv and far faster
+to read; the format is described in `src/writer.h`. With `format` set to `csv`
+in the configuration, they are csv files instead (`000000000001.csv`), each row
+a sample ID followed by the slice volumes. A chain may mix the two, and older
+data directories with timestamp-named csv files are still read correctly:
+samples are always ordered by sample ID.
+
+`./bib convert` rewrites the data files of the configurations' chains in the
+binary format (or, with `--to csv`, in csv), naming them by first sample ID.
+Each new file is read back and checked against the samples it replaces before
+the old file is removed, so an interrupted conversion can simply be rerun. Rerunning `./bib simulate` resumes a chain
 from its last saved sample.
 
-`simulator` runs several configurations at once, one per processor by default;
+`./bib simulate` runs several configurations at once, one per processor by default;
 `--jobs n` sets how many (`--jobs 1` runs them one after another). Rows with the
 same `volume`, `time`, `period`, `x` and `y` may reuse each other's burn-in, so
 they always run one after another in file order; with `rng_seed`, the data are
@@ -57,11 +72,12 @@ required:
 | `x`, `y` | couplings of the weight                         |
 | `batch`  | number of samples to collect                    |
 
-Optional columns, with defaults set in `./bibtools/defaults.py`, are
+Optional columns, with defaults set in `./bibtools/config.py`, are
 `minimum_volume` (smallest allowed slice volume, default 1), `matrix_dimension`
 (size of the precomputed weight tables, default 2000), `save_interval` (samples
-per data file, default 100000), `rng_seed`, and `auto` and `max_batch` (both
-below). For example:
+per data file, default 100000), `format` (`binary`, the default, or `csv`),
+`rng_seed`, and `auto` and `max_batch` (both below). An empty cell counts as absent, so rows may leave optional columns
+blank. For example:
 ```
 volume,time,period,burn,x,y,batch,rng_seed,auto
 10000,30,1000,100,0.5,0.5,10000,1,1
@@ -75,16 +91,16 @@ and `delta`, in sampling periods):
 - **burn-in**: leading samples are discarded until the burn-in, `burn` plus the
   discarded samples, lasts at least 20 `tau`. Discarding early samples is the
   same as burning in for longer.
-- **samples**: `simulator` extends the chain until at least
+- **samples**: `./bib simulate` extends the chain until at least
   `max(batch, 100 * tau)` samples remain after the discard, or it reaches
   `max_batch` samples (default 100 times `batch`), when it warns.
 
-`analyser` discards the same samples and analyses all the rest, recording how
+`./bib analyse` discards the same samples and analyses all the rest, recording how
 many it discarded (`discarded`) and analysed (`samples_used`). If `max_batch` is
 reached, raise it, or raise `period` so that successive samples are less
-correlated. Rerunning `simulator` after raising `max_batch` extends the chain
+correlated. Rerunning `./bib simulate` after raising `max_batch` extends the chain
 where it stopped; a complete chain is left alone. The rules are in `./bibtools/autoburn.py`, the targets in
-`./bibtools/defaults.py`.
+`./bibtools/analysis.py`.
 
 ### Seeds and reproducibility
 
@@ -104,12 +120,9 @@ libc++ on macOS), since their random distributions differ, and the same sequence
 of runs: collecting 500 samples at once and collecting 400 then resuming to 500
 give different, equally valid, chains.
 
-`analyser` analyses the data, calculating various observables/exponents. Again
-this is called as:
-```bash
-./analyser --project path/to/project --config path/to/config
-```
-Output is placed in a project `analyses` subdirectory.
+`./bib analyse` analyses the data, calculating various observables/exponents,
+and places them in a project `analyses` subdirectory, with the average volume
+profile as sampled (`avg_data`) and centred (`avg_centred_data`).
 
 For each of `gamma`, `sigma` and `delta`, the analysis gives the mean together
 with its statistical error (`gamma_error`, ...) and integrated autocorrelation
@@ -117,10 +130,10 @@ time in units of samples (`gamma_tau`, ...). Successive samples are correlated,
 so the error is `sqrt(var * tau / N)` rather than the naive `sqrt(var / N)`; `tau`
 is estimated with Sokal's automatic windowing (`./bibtools/chainstats.py`). If a
 chain has fewer than 50 samples per autocorrelation time, the estimates of `tau`
-and the error are themselves unreliable (typically too small), and `analyser`
-warns: collect more samples, or sample less often by raising `period`.
+and the error are themselves unreliable (typically too small), and
+`./bib analyse` warns: collect more samples, or sample less often by raising `period`.
 
-`analyser` also checks that each chain had equilibrated, and warns if not:
+`./bib analyse` also checks that each chain had equilibrated, and warns if not:
 - **burn-in**: `burn` should be at least 20 autocorrelation times of the slowest
   of `gamma`, `sigma` and `delta` (recorded as `burn_taus`). Autocorrelation
   times vary across the phase diagram, so a burn-in that suffices at one point
@@ -129,20 +142,16 @@ warns: collect more samples, or sample less often by raising `period`.
   a difference of more than 3 standard errors (recorded as `gamma_drift`, ...)
   suggests the chain is still drifting.
 
-The thresholds are set in `./bibtools/defaults.py`.
+The thresholds are set in `./bibtools/analysis.py`.
 
-`simulator` and `analyser` skip any configuration that fails (for example an
-invalid or missing column, or too few samples to analyse), log why, and exit with
-status 1 if any configuration failed.
+`./bib simulate` and `./bib analyse` skip any configuration that fails (for
+example an invalid or missing column, or too few samples to analyse), log why,
+and exit with status 1 if any configuration failed; an invalid command line or
+an unreadable configuration file gives status 2.
 
-
-`plotphase` and `plotexponent` utilize the matplotlib library to produce phase
-diagram plots and exponent plots across phase transitions.  As usual:
-```bash
-./plotphase --project path/to/project --config path/to/config
-./plotexponent --project path/to/project --config path/to/config
-```
-Output is placed in a project `plots` subdirectory. Exponent plots show error
+`./bib plot-phase` and `./bib plot-exponent` use matplotlib to plot the phase
+diagram, and gamma, sigma and delta along a line of points of fixed `x` or
+fixed `y`. Output is placed in a project `plots` subdirectory. Exponent plots show error
 bars where the analyses have errors; analyses from older versions, without
 errors, are plotted without them.
 
@@ -151,19 +160,45 @@ only if each of `gamma`, `sigma` and `delta` lies inside that phase's range by a
 least 2 standard errors (`CLASSIFICATION_SIGMAS`), it is not that close to
 another phase's boundary, and it passed the equilibration checks. Otherwise it
 is **uncertain**, drawn hollow; a point inside no phase's range is
-**unclassified**, drawn as a cross. `plotphase` writes each point's
+**unclassified**, drawn as a cross. `./bib plot-phase` writes each point's
 classification, its candidate phases and the reasons for any uncertainty to a
 `.csv` file beside the plot. Range bounds at 0 or 1, the limits of all three
 statistics, are not treated as boundaries. Analyses from older versions, without
 errors or equilibration checks, are classified by the plain ranges, as before.
 
+### The simulator
+
+`./bib simulate` runs `bin/bib3d` (or the program named by `$BIB_EXEC`), which
+can also be run by hand; `bin/bib3d --help` lists its options. For example
+```bash
+bin/bib3d --volume 4000 --slices 80 --period 4000 --x 1.5 --y 7 --samples 1000 \
+          --seed 1 --output some/existing/directory
+```
+writes 1000 samples, one every 4000 attempted moves, from a random start, in
+the binary format (`--format csv` for csv). It checks its options and exits with status 1, and a message, if any is invalid.
+
+## Code layout
+
+| path | contents |
+|------|----------|
+| `src/weight.h` | the model's weight |
+| `src/chain.*` | the Markov chain: random start, moves, acceptance |
+| `src/options.*`, `src/writer.*`, `src/main.cpp` | command line, output files, the program |
+| `bibtools/cli.py` | the `bib` command |
+| `bibtools/config.py` | configuration files |
+| `bibtools/simulate.py` | running the simulator: burn-in, resumption, seeds, auto |
+| `bibtools/data.py` | reading chains |
+| `bibtools/analysis.py`, `chainstats.py`, `autoburn.py`, `centre.py` | analysis and its statistics |
+| `bibtools/phases.py`, `plots.py` | phase classification and plots |
+| `tools/benchmark.py` | speed benchmark |
+
 ## Tests
 
 ```bash
-./tests/run_tests
+make test
 ```
-builds the simulator and its C++ tests with `$CXX` (default `c++`) and runs the
-Python tests, which need numpy and matplotlib. They also run on GitHub Actions on
+builds the simulator and its C++ tests and runs every test; `./tests/run_tests`
+does the same. The Python tests need numpy and matplotlib. They also run on GitHub Actions on
 pushes to `master` and on pull requests.
 
 Besides regression tests, they check that the chain samples the right
@@ -172,16 +207,15 @@ enumerated, its exact probability computed from the weights, and compared with
 its frequency in a long chain. The error estimates are checked against processes
 with a known autocorrelation time.
 
+`tools/benchmark.py` times the simulator (nanoseconds per attempted move at
+three points of the phase diagram) and writing and reading a long chain in
+each format; use it to compare changes on one machine.
+
 ## Customization
 
-The weights for the model can be customized by changing the contents of
-`./src/modules/module_3d/weight.cpp`.
+The weights for the model can be customized by changing `./src/weight.h`.
 The exact-distribution test computes its exact probabilities from the same
 weight, so after a change it still checks that the chain samples the new model.
 
-There are also several configuration files at:
-```bash
-./bibtools/defaults.py
-./bibtools/plotsettings/phase.py
-./bibtools/plotsettings/exponent.py
-```
+The phase ranges are set in `./bibtools/phases.py`, and the plot styles in
+`./bibtools/plots.py`.
