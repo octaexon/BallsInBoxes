@@ -35,6 +35,12 @@ Older data directories with timestamp-named files are still read correctly:
 samples are always ordered by sample ID. Rerunning `simulator` resumes a chain
 from its last saved sample.
 
+`simulator` runs several configurations at once, one per processor by default;
+`--jobs n` sets how many (`--jobs 1` runs them one after another). Rows with the
+same `volume`, `time`, `period`, `x` and `y` may reuse each other's burn-in, so
+they always run one after another in file order; with `rng_seed`, the data are
+the same whatever the number of jobs.
+
 If options are left unspecified, the configuration file `./test/test_config.csv`
 is used and output is placed in `./test/project`. That directory is not part of
 the repository, so either create it or pass `--project` and `--config`.
@@ -54,11 +60,31 @@ required:
 Optional columns, with defaults set in `./bibtools/defaults.py`, are
 `minimum_volume` (smallest allowed slice volume, default 1), `matrix_dimension`
 (size of the precomputed weight tables, default 2000), `save_interval` (samples
-per data file, default 100000) and `rng_seed` (see below). For example:
+per data file, default 100000), `rng_seed`, and `auto` and `max_batch` (both
+below). For example:
 ```
-volume,time,period,burn,x,y,batch,rng_seed
-10000,30,1000,100,0.5,0.5,10000,1
+volume,time,period,burn,x,y,batch,rng_seed,auto
+10000,30,1000,100,0.5,0.5,10000,1,1
 ```
+
+### Automatic burn-in and sample count
+
+With `auto` set to 1, `burn` and `batch` become minimums, and each chain is
+sized from its own autocorrelation time `tau` (the slowest of `gamma`, `sigma`
+and `delta`, in sampling periods):
+- **burn-in**: leading samples are discarded until the burn-in, `burn` plus the
+  discarded samples, lasts at least 20 `tau`. Discarding early samples is the
+  same as burning in for longer.
+- **samples**: `simulator` extends the chain until at least
+  `max(batch, 100 * tau)` samples remain after the discard, or it reaches
+  `max_batch` samples (default 100 times `batch`), when it warns.
+
+`analyser` discards the same samples and analyses all the rest, recording how
+many it discarded (`discarded`) and analysed (`samples_used`). If `max_batch` is
+reached, raise it, or raise `period` so that successive samples are less
+correlated. Rerunning `simulator` after raising `max_batch` extends the chain
+where it stopped; a complete chain is left alone. The rules are in `./bibtools/autoburn.py`, the targets in
+`./bibtools/defaults.py`.
 
 ### Seeds and reproducibility
 
