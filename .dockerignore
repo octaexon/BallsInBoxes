@@ -1,0 +1,15 @@
+# keep the build context to what the image needs
+.git
+.github
+bin
+**/__pycache__
+**/*.pyc
+**/.DS_Store
+.ipynb*
+**/.ipynb*
+*.eps
+extras*
+.ycm*
+/test/
+Dockerfile
+.dockerignore
