@@ -8,7 +8,8 @@
 //      respects the minimum slice volume, for every minimum volume, and every
 //      allowed configuration is equally likely
 //   2. the writer keeps every sample: no file overwrites another; binary
-//      files hold the same samples as csv files
+//      files hold the same samples as csv files; flushing early writes short
+//      files and loses nothing; no .partial file is left behind
 //   3. a run is reproducible from its seed, and different seeds differ
 //   4. the chain samples the exact distribution: for small systems every
 //      configuration is enumerated and its exact probability compared with
@@ -282,6 +283,43 @@ void testWriterKeepsAllSamples()
 }
 
 
+void testFlushWritesShortFiles()
+{
+    std::string dir = makeTempDir();
+    CHECK(!dir.empty(), "could not create temporary directory");
+    if (dir.empty()) { return; }
+
+    // 25 samples, 10 per file, flushed early after samples 3 and 14: files
+    // starting at samples 1 (3 samples), 4 (10), 14 (1), 15 (10) and 25 (1)
+    Random engine { 7 };
+    TransferFactors factors { 0.5, 0.5 };
+    Chain chain { 200, 10, 1, factors, engine };
+    SampleWriter writer { dir, 1, 10, Format::Csv };
+    for (int s = 1; s <= 25; ++s)
+    {
+        for (int m = 0; m < 5; ++m) { chain.step(); }
+        writer.add(chain.volumes());
+        if (s == 3 || s == 14) { writer.flush(); }
+    }
+    writer.flush();
+    writer.flush();     // nothing buffered: no empty file
+    writer.finish();
+    CHECK(writer.files() == 5, "expected 5 files written, got " + std::to_string(writer.files()));
+
+    int fileCount = 0;
+    std::vector<long long> ids = readSampleIDs(dir, fileCount);
+    std::set<long long> unique(ids.begin(), ids.end());
+    CHECK(fileCount == 5, "expected 5 files, got " + std::to_string(fileCount));
+    CHECK(ids.size() == 25 && unique.size() == 25 && *unique.begin() == 1 && *unique.rbegin() == 25,
+          "sample IDs should run 1..25 once each");
+    std::vector<std::string> expected { "000000000001.csv", "000000000004.csv", "000000000014.csv",
+                                        "000000000015.csv", "000000000025.csv" };
+    CHECK(csvFiles(dir) == expected, "files named by their first sample");
+
+    removeDir(dir);
+}
+
+
 // names of the files of a directory with the given suffix, sorted
 std::vector<std::string> filesEnding(std::string const & dir, std::string const & suffix)
 {
@@ -364,6 +402,8 @@ void testBinaryMatchesCsv()
         CHECK(!a.empty(), "csv chain wrote no samples");
         CHECK(a == b, "binary files do not hold the csv files' samples, volume " + std::to_string(volume));
         CHECK(filesEnding(binary, ".bin.gz").size() == 3, "expected 3 binary files");
+        CHECK(filesEnding(binary, ".partial").empty() && filesEnding(csv, ".partial").empty(),
+              "a .partial file was left behind");
 
         removeDir(csv);
         removeDir(binary);
@@ -512,6 +552,7 @@ int main()
     testWriterKeepsAllSamples();
     testReproducibleFromSeed();
     testBinaryMatchesCsv();
+    testFlushWritesShortFiles();
     testExactDistribution();
 
     if (failures)

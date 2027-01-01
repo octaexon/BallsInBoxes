@@ -1,6 +1,6 @@
 ''' the bib command
 
-    bib simulate      --project DIR --config FILE [--jobs N]
+    bib simulate      --project DIR --config FILE [--jobs N] [--flush-seconds S]
     bib analyse       --project DIR --config FILE
     bib plot-phase    --project DIR --config FILE
     bib plot-exponent --project DIR --config FILE
@@ -23,7 +23,7 @@ from bibtools.autoburn import plan
 from bibtools.config   import Config, ConfigError, read_rows
 from bibtools.data     import DataError, convert_chain, load_chain
 from bibtools.phases   import UNCERTAIN, classify, summary, write_classification
-from bibtools.simulate import simulate
+from bibtools.simulate import FLUSH_SECONDS, simulate
 
 
 DATA_DIR     = 'data'
@@ -47,6 +47,17 @@ def jobs_count(text):
     return jobs or os.cpu_count() or 1
 
 
+def flush_interval(text):
+    ''' --flush-seconds: a non-negative number of seconds '''
+    try:
+        seconds = float(text)
+        if not seconds >= 0 or seconds == float('inf'):
+            raise ValueError
+    except ValueError:
+        raise argparse.ArgumentTypeError('takes a non-negative number of seconds, not {!r}'.format(text)) from None
+    return seconds
+
+
 def parser():
     top = argparse.ArgumentParser(prog = 'bib', description = 'balls-in-boxes simulations and their analysis')
     commands = top.add_subparsers(dest = 'command', required = True, metavar = 'command')
@@ -59,9 +70,15 @@ def parser():
                          help = 'configuration file (default: {})'.format(DEFAULT_CONFIG))
         return sub
 
-    add('simulate', 'simulate the chain of each configuration').add_argument(
+    simulate_command = add('simulate', 'simulate the chain of each configuration')
+    simulate_command.add_argument(
         '--jobs', type = jobs_count, default = '0',
         help = 'configurations to simulate at once (default: one per processor)')
+    simulate_command.add_argument(
+        '--flush-seconds', type = flush_interval, default = str(FLUSH_SECONDS),
+        help = 'write samples at least this often, so that an interrupted run loses at most '
+               'this much work; 0 writes a file only when it holds save_interval samples '
+               '(default: {})'.format(FLUSH_SECONDS))
     add('analyse', 'analyse the chain of each configuration')
     add('plot-phase', 'plot the phase diagram of the analysed configurations')
     add('plot-exponent', 'plot gamma, sigma and delta along a line of analysed configurations')
@@ -231,7 +248,7 @@ def main(argv = None):
         return 2
 
     if args.command == 'simulate':
-        failed = simulate(rows, os.path.join(args.project, DATA_DIR), args.jobs)
+        failed = simulate(rows, os.path.join(args.project, DATA_DIR), args.jobs, flush_seconds = args.flush_seconds)
     elif args.command == 'analyse':
         failed = analyse_all(rows, args.project)
     elif args.command == 'convert':
