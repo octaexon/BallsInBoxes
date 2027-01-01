@@ -97,7 +97,6 @@ Options parseOptions(int argc, char ** argv)
         { "y",           [&](std::string const & v) { o.y             = parseReal("y", v); } },
         { "samples",     [&](std::string const & v) { o.samples       = parseInteger<long long>("samples", v); } },
         { "min-volume",  [&](std::string const & v) { o.minimumVolume = parseInteger<long>("min-volume", v); } },
-        { "table-size",  [&](std::string const & v) { o.tableSize     = parseInteger<long>("table-size", v); } },
         { "per-file",    [&](std::string const & v) { o.perFile       = parseInteger<long long>("per-file", v); } },
         { "seed",        [&](std::string const & v) { o.seed          = parseSeed(v); } },
         { "output",      [&](std::string const & v) { o.output        = v; } },
@@ -113,6 +112,11 @@ Options parseOptions(int argc, char ** argv)
         if (arg == "-h" || arg == "--help")
         {
             o.help = true;
+            return o;
+        }
+        if (arg == "--version")
+        {
+            o.version = true;
             return o;
         }
         require(arg.size() > 2 && arg.compare(0, 2, "--") == 0, "unexpected argument '" + arg + "'");
@@ -146,7 +150,6 @@ Options parseOptions(int argc, char ** argv)
     require(o.volume >= o.slices * o.minimumVolume, "--volume must be at least slices x min-volume");
     require(o.period >= 1, "--period must be at least 1");
     require(o.samples >= 1, "--samples must be at least 1");
-    require(o.tableSize >= 1, "--table-size must be at least 1");
     require(o.perFile >= 1, "--per-file must be at least 1");
     require(o.startID >= 0, "--start-id must be at least 0");
     require(!given.count("start-id") || given.count("start"), "--start-id needs --start");
@@ -178,15 +181,15 @@ std::string usage(std::string const & program)
            "  --period P       attempted moves between samples\n"
            "  --x B1, --y B2   the couplings b1 and b2\n"
            "  --samples N      samples to write\n"
-           "  --seed S         seed of the random engine\n"
+           "  --seed S         seed of the random number generator (xoshiro256++)\n"
            "  --output DIR     directory for the sample files\n"
            "  --min-volume M   least volume of a slice (default 1)\n"
-           "  --table-size D   weight ratios precomputed for volumes below D (default 2000)\n"
            "  --per-file K     samples per file (default 100000)\n"
            "  --format F       binary (gzip-compressed; see src/writer.h) or csv\n"
            "                   (default binary)\n"
            "  --start V1,...   start configuration, one volume per slice (default: random)\n"
            "  --start-id I     ID of the start configuration; samples are numbered from\n"
            "                   I + 1 (default 0)\n"
+           "  --version        show the version and random number generator\n"
            "  -h, --help       show this help\n";
 }

@@ -38,7 +38,6 @@ class Config:
     auto: bool = False                 # size burn-in and samples automatically
     max_batch: Optional[int] = None    # with auto, the most samples to collect
     minimum_volume: int = 1            # least volume of a slice
-    matrix_dimension: int = 2000       # weight ratios precomputed below this volume
     save_interval: int = 100000        # samples per data file
     format: str = 'binary'             # of the data files: binary or csv
 
@@ -80,7 +79,6 @@ class Config:
                   (self.period >= 1, 'period must be at least 1'),
                   (self.burn >= 1, 'burn must be at least 1'),
                   (self.batch >= 1, 'batch must be at least 1'),
-                  (self.matrix_dimension >= 1, 'matrix_dimension must be at least 1'),
                   (self.save_interval >= 1, 'save_interval must be at least 1'),
                   (self.rng_seed is None or self.rng_seed >= 0, 'rng_seed must not be negative'),
                   (self.max_batch is None or self.max_batch >= self.batch, 'max_batch must be at least batch'),
@@ -136,7 +134,7 @@ class Config:
     def __str__(self):
         shown = ['{} : {:>6}'.format(field.name, '' if getattr(self, field.name) is None else
                                      int(getattr(self, field.name)) if field.name == 'auto' else getattr(self, field.name))
-                 for field in fields(self) if field.name not in ('matrix_dimension', 'save_interval', 'format')]
+                 for field in fields(self) if field.name not in ('save_interval', 'format')]
         return ' | '.join(shown)
 
 

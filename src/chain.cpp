@@ -3,43 +3,45 @@
 #include "chain.h"
 #include "weight.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <new>
 
 
-TransferFactors::TransferFactors(double x, double y, long size) :
-    x_(x), y_(y), size_(size),
-    alpha_(size * size), beta_(size * size), gamma_(size * size), delta_(size * size)
+TransferFactors::TransferFactors(double x, double y, long limit) :
+    x_(x), y_(y), limit_(std::min(limit, MAXIMUM_LIMIT)),
+    // calloc takes fresh zeroed pages from the operating system without
+    // touching them
+    table_(static_cast<Factors *>(std::calloc(limit_ * limit_, sizeof(Factors))))
 {
-    // volumes are at least 1, so the tables cover [1, size - 1] x [1, size - 1]
-    for (long i = 1; i < size; ++i)
+    if (!table_)
     {
-        for (long j = 1; j < size; ++j)
-        {
-            double w = weight(i, j, x, y);
-            alpha_[i * size + j] = std::exp(weight(i,     j - 1, x, y) - w);
-            beta_ [i * size + j] = std::exp(weight(i - 1, j,     x, y) - w);
-            gamma_[i * size + j] = std::exp(weight(i - 1, j + 1, x, y) - w);
-            delta_[i * size + j] = std::exp(weight(i + 1, j - 1, x, y) - w);
-        }
+        throw std::bad_alloc {};
     }
 }
 
-double TransferFactors::factor(std::vector<double> const & table, long i, long j, long di, long dj) const
+void TransferFactors::Free::operator()(void * p) const
 {
-    if (i < size_ && j < size_)
-    {
-        return table[i * size_ + j];
-    }
-    return std::exp(weight(i + di, j + dj, x_, y_) - weight(i, j, x_, y_));
+    std::free(p);
+}
+
+TransferFactors::Factors TransferFactors::compute(long i, long j) const
+{
+    double const w = weight(i, j, x_, y_);
+    return { std::exp(weight(i,     j - 1, x_, y_) - w),
+             std::exp(weight(i - 1, j,     x_, y_) - w),
+             std::exp(weight(i - 1, j + 1, x_, y_) - w),
+             std::exp(weight(i + 1, j - 1, x_, y_) - w) };
 }
 
 
-Chain::Chain(long volume, int slices, long minimumVolume, TransferFactors const & factors,
-             RandomEngine & engine, std::vector<long> const & start) :
+Chain::Chain(long volume, int slices, long minimumVolume, TransferFactors & factors,
+             Random & random, std::vector<long> const & start) :
     slices_(slices),
     minimumVolume_(minimumVolume),
     factors_(factors),
-    engine_(engine),
+    random_(random),
     volumes_(start)
 {
     if (volumes_.empty())
@@ -47,11 +49,6 @@ Chain::Chain(long volume, int slices, long minimumVolume, TransferFactors const 
         volumes_.resize(slices_);
         randomStart(volume);
     }
-}
-
-long Chain::uniform(long lower, long upper)
-{
-    return std::uniform_int_distribution<long> { lower, upper }(engine_);
 }
 
 // Draws uniformly from the ways to share `volume` among the slices, each
@@ -69,7 +66,7 @@ void Chain::randomStart(long volume)
     // place each divider in the k-th still empty gap, k uniform
     for (long emptyGaps = gapCount; emptyGaps > gapCount - dividers; --emptyGaps)
     {
-        long k = uniform(0, emptyGaps - 1);
+        long k = static_cast<long>(random_.below(emptyGaps));
         long gap = 0;
         while (k >= 0)
         {
@@ -102,9 +99,9 @@ void Chain::randomStart(long volume)
 // the ratio of the configuration weights after and before the move, at most 1.
 // Only the pairs containing the two slices change; when they are neighbours
 // the pair they share changes differently.
-double Chain::acceptance(int loser, int gainer) const
+double Chain::acceptance(int loser, int gainer)
 {
-    TransferFactors const & f = factors_;
+    TransferFactors & f = factors_;
     double quotient;
 
     if (gainer == loser + 1 || gainer == loser + 1 - slices_)
@@ -131,24 +128,26 @@ double Chain::acceptance(int loser, int gainer) const
     return quotient < 1.0 ? quotient : 1.0;
 }
 
-void Chain::step()
+void Chain::run(long moves)
 {
-    int loser, gainer;
-    do
+    for (long move = 0; move < moves; ++move)
     {
-        loser  = uniform(0, slices_ - 1);
-        gainer = uniform(0, slices_ - 1);
-    }
-    while (loser == gainer);
+        // a pair of distinct slices, each of the T(T - 1) equally likely:
+        // the gainer is drawn from the T - 1 slices other than the loser
+        int const loser = static_cast<int>(random_.below(slices_));
+        int gainer = static_cast<int>(random_.below(slices_ - 1));
+        gainer += gainer >= loser;
 
-    // a slice at the minimum volume cannot lose any
-    if (volumes_[loser] <= minimumVolume_)
-    {
-        return;
-    }
-    if (std::bernoulli_distribution { acceptance(loser, gainer) }(engine_))
-    {
-        --volumes_[loser];
-        ++volumes_[gainer];
+        // a slice at the minimum volume cannot lose any
+        if (volumes_[loser] <= minimumVolume_)
+        {
+            continue;
+        }
+        // accepted with probability min(1, acceptance): a random number is
+        // always drawn, and the volumes changed without a branch, because
+        // mispredicted branches cost more than the arithmetic
+        long const accept = random_.unit() < acceptance(loser, gainer);
+        volumes_[loser]  -= accept;
+        volumes_[gainer] += accept;
     }
 }

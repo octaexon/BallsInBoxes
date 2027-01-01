@@ -73,10 +73,11 @@ required:
 | `batch`  | number of samples to collect                    |
 
 Optional columns, with defaults set in `./bibtools/config.py`, are
-`minimum_volume` (smallest allowed slice volume, default 1), `matrix_dimension`
-(size of the precomputed weight tables, default 2000), `save_interval` (samples
-per data file, default 100000), `format` (`binary`, the default, or `csv`),
-`rng_seed`, and `auto` and `max_batch` (both below). An empty cell counts as absent, so rows may leave optional columns
+`minimum_volume` (smallest allowed slice volume, default 1), `save_interval`
+(samples per data file, default 100000), `format` (`binary`, the default, or
+`csv`), `rng_seed`, and `auto` and `max_batch` (both below). The
+`matrix_dimension` column of older configuration files is no longer needed,
+and ignored. An empty cell counts as absent, so rows may leave optional columns
 blank. For example:
 ```
 volume,time,period,burn,x,y,batch,rng_seed,auto
@@ -106,7 +107,8 @@ where it stopped; a complete chain is left alone. The rules are in `./bibtools/a
 
 Each simulator run (the burn-in, the sampling, and each later resumption) is
 seeded, and its seed is recorded in `seeds.tsv` in the configuration's data
-directory, with the run's first sample ID, sample count and period.
+directory, with the run's first sample ID, sample count and period, and the
+simulator's random number generator.
 
 - With an `rng_seed` column, each run's seed is derived from `rng_seed`, the
   configuration and the run's first sample ID. Running the same configuration
@@ -115,9 +117,16 @@ directory, with the run's first sample ID, sample count and period.
   every row.
 - Without it, each run's seed is drawn at random, and `seeds.tsv` records it.
 
-Exact reproduction needs the same C++ standard library (e.g. libstdc++ on Linux,
-libc++ on macOS), since their random distributions differ, and the same sequence
-of runs: collecting 500 samples at once and collecting 400 then resuming to 500
+The simulator's generator, xoshiro256++, is written out in `src/random.h`, so a
+seed gives the same random numbers with any compiler on any platform. The
+acceptance probabilities use `exp`, whose last bit can differ between maths
+libraries, so chains from different platforms could in principle part, if a
+random number fell within about 1e-16 of an acceptance probability: roughly a
+one in a million chance in 1e10 moves. Data from before
+it (`mt19937_64` in `seeds.tsv`, or a seeds file without a `generator` column)
+is reproduced only by the simulator of the `v1-mt19937` tag, built with the
+same C++ standard library; it remains valid, and chains of it can be resumed.
+Exact reproduction also needs the same sequence of runs: collecting 500 samples at once and collecting 400 then resuming to 500
 give different, equally valid, chains.
 
 `./bib analyse` analyses the data, calculating various observables/exponents,
@@ -183,6 +192,7 @@ the binary format (`--format csv` for csv). It checks its options and exits with
 |------|----------|
 | `src/weight.h` | the model's weight |
 | `src/chain.*` | the Markov chain: random start, moves, acceptance |
+| `src/random.h` | the random number generator |
 | `src/options.*`, `src/writer.*`, `src/main.cpp` | command line, output files, the program |
 | `bibtools/cli.py` | the `bib` command |
 | `bibtools/config.py` | configuration files |
@@ -190,7 +200,7 @@ the binary format (`--format csv` for csv). It checks its options and exits with
 | `bibtools/data.py` | reading chains |
 | `bibtools/analysis.py`, `chainstats.py`, `autoburn.py`, `centre.py` | analysis and its statistics |
 | `bibtools/phases.py`, `plots.py` | phase classification and plots |
-| `tools/benchmark.py` | speed benchmark |
+| `tools/benchmark.py`, `crosscheck.py` | speed benchmark; statistical comparison of two simulators |
 
 ## Tests
 
@@ -210,6 +220,12 @@ with a known autocorrelation time.
 `tools/benchmark.py` times the simulator (nanoseconds per attempted move at
 three points of the phase diagram) and writing and reading a long chain in
 each format; use it to compare changes on one machine.
+
+A change that alters the random stream, so that outputs can no longer be
+compared exactly, can be checked with `tools/crosscheck.py --reference
+OLD_BIB3D`: it runs independent chains with both simulators under one protocol
+at three points of the phase diagram, and compares the averages of four
+observables between them.
 
 ## Customization
 

@@ -2,8 +2,11 @@
 // test_simulator.cpp
 //
 // tests for the simulator:
+//   0. the random number generator gives its published outputs, and exactly
+//      uniform integers
 //   1. the random initial configuration has the requested total volume and
-//      respects the minimum slice volume, for every minimum volume
+//      respects the minimum slice volume, for every minimum volume, and every
+//      allowed configuration is equally likely
 //   2. the writer keeps every sample: no file overwrites another; binary
 //      files hold the same samples as csv files
 //   3. a run is reproducible from its seed, and different seeds differ
@@ -80,18 +83,107 @@ std::vector<std::string> csvFiles(std::string const & dir)
 }
 
 
+void testGenerator()
+{
+    // the published outputs of xoshiro256++ from the state {1, 2, 3, 4}, as in
+    // the reference implementation's test suite (rand_xoshiro)
+    std::uint64_t const expected[] = { 41943041ULL, 58720359ULL, 3588806011781223ULL, 3591011842654386ULL,
+                                       9228616714210784205ULL, 9973669472204895162ULL, 14011001112246962877ULL,
+                                       12406186145184390807ULL, 15849039046786891736ULL, 10450023813501588000ULL };
+    Random state { 1, 2, 3, 4 };
+    for (std::uint64_t e : expected)
+    {
+        CHECK(state.next() == e, "xoshiro256++ differs from its published outputs");
+    }
+    // and SplitMix64's first output from 0
+    std::uint64_t x = 0;
+    CHECK(Random::splitMix64(x) == 0xe220a8397b1dcdafULL, "SplitMix64 differs from its published output");
+
+    // below(n) covers 0 .. n - 1 evenly
+    Random random { 99 };
+    long const draws = 800000;
+    for (std::uint64_t n : { 1ULL, 2ULL, 3ULL, 7ULL, 79ULL, 80ULL })
+    {
+        std::vector<long> counts(n, 0);
+        for (long d = 0; d < draws; ++d)
+        {
+            std::uint64_t k = random.below(n);
+            CHECK(k < n, "below(n) out of range");
+            if (k < n) { ++counts[k]; }
+        }
+        double const mean = double(draws) / n, sigma = std::sqrt(mean * (1.0 - 1.0 / n));
+        for (long c : counts)
+        {
+            CHECK(std::abs(c - mean) < 5.0 * sigma + 1e-9, "below(n) not uniform for n = " + std::to_string(n));
+        }
+    }
+    // exactly uniform even where the plain multiply-and-shift is far from it:
+    // for n = 3 * 2^62 it would give the multiples of 3 probability 1/2
+    // instead of 1/3
+    std::uint64_t const n = 3ULL << 62;
+    long multiples = 0;
+    for (long d = 0; d < 300000; ++d)
+    {
+        std::uint64_t k = random.below(n);
+        CHECK(k < n, "below(n) out of range for large n");
+        multiples += (k % 3 == 0);
+    }
+    CHECK(std::abs(multiples / 300000.0 - 1.0 / 3.0) < 0.005, "below(n) biased for large n");
+
+    // unit() lies in [0, 1), with mean 1/2
+    double sum = 0.0;
+    bool inRange = true;
+    for (long d = 0; d < draws; ++d)
+    {
+        double u = random.unit();
+        inRange = inRange && u >= 0.0 && u < 1.0;
+        sum += u;
+    }
+    CHECK(inRange, "unit() outside [0, 1)");
+    CHECK(std::abs(sum / draws - 0.5) < 5.0 * std::sqrt(1.0 / 12.0 / draws), "unit() does not have mean 1/2");
+}
+
+
+// every allowed initial configuration is equally likely
+void testInitialUniform()
+{
+    struct Case { long volume; int slices; int minVolume; };
+    for (Case c : { Case { 8, 3, 1 }, Case { 12, 3, 2 }, Case { 9, 4, 1 } })
+    {
+        Random random { 5 };
+        TransferFactors factors { 0.0, 0.0 };
+        std::map<std::vector<long>, long> counts;
+        long const trials = 200000;
+        for (long trial = 0; trial < trials; ++trial)
+        {
+            Chain chain { c.volume, c.slices, c.minVolume, factors, random };
+            ++counts[chain.volumes()];
+        }
+        // the number of allowed configurations: C(V - T(m - 1) - 1, T - 1)
+        long free = c.volume - c.slices * (c.minVolume - 1) - 1, states = 1;
+        for (int k = 1; k < c.slices; ++k) { states = states * (free - k + 1) / k; }
+        CHECK(long(counts.size()) == states, "initial configurations missing");
+        double const mean = double(trials) / states, sigma = std::sqrt(mean);
+        for (auto const & entry : counts)
+        {
+            CHECK(std::abs(entry.second - mean) < 5.0 * sigma, "initial configurations not equally likely");
+        }
+    }
+}
+
+
 void testInitialVolume()
 {
     long const volume = 1000;
     int  const slices = 10;
-    RandomEngine engine { 1 };
+    Random engine { 1 };
 
     for (int minVolume = 1; minVolume <= 5; ++minVolume)
     {
         // repeat: the initial configuration is random
         for (int trial = 0; trial < 200; ++trial)
         {
-            TransferFactors factors { 0.0, 0.0, 10 };
+            TransferFactors factors { 0.0, 0.0 };
             Chain chain { volume, slices, minVolume, factors, engine };
             std::vector<long> const & config = chain.volumes();
 
@@ -149,8 +241,8 @@ void runChain(std::string const & dir, long long sampleCount, long writePeriod, 
     int  const slices = 10;
     long const samplePeriod = 5;
 
-    RandomEngine engine { seed };
-    TransferFactors factors { 0.5, 0.5, 50 };
+    Random engine { seed };
+    TransferFactors factors { 0.5, 0.5 };
     Chain chain { volume, slices, 1, factors, engine };
     SampleWriter writer { dir, zeroCount + 1, writePeriod, format };
     for (long long s = 0; s < sampleCount; ++s)
@@ -349,7 +441,7 @@ double distributionDistance(long volume, int slices, int minVolume, double x, do
 
     // sample after many moves per slice, so successive samples are nearly independent
     long const period = 4L * slices;
-    RandomEngine engine { seed };
+    Random engine { seed };
     TransferFactors factors { x, y, matrixDimension };
     Chain chain { volume, slices, minVolume, factors, engine };
     std::map<std::vector<long>, long long> counts;
@@ -389,8 +481,9 @@ void testExactDistribution()
         { 10, 5, 1,  1.0, -0.5, 50, "T=5" },
         // minimum volume above 1
         { 12, 4, 2,  0.5,  2.0, 50, "T=4, minimum volume 2" },
-        // weight tables smaller than the volumes: factors computed on the fly
-        {  9, 4, 1,  0.3,  1.0,  4, "T=4, small weight tables" },
+        // a weight table smaller than the volumes: some factors looked up,
+        // the rest computed each time
+        {  9, 4, 1,  0.3,  1.0,  4, "T=4, small weight table" },
     };
 
     long long const samples = 1200000;
@@ -413,7 +506,9 @@ void testExactDistribution()
 
 int main()
 {
+    testGenerator();
     testInitialVolume();
+    testInitialUniform();
     testWriterKeepsAllSamples();
     testReproducibleFromSeed();
     testBinaryMatchesCsv();
