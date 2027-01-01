@@ -1,8 +1,12 @@
 ''' tests for bibtools.data: reading chains in order '''
 
+import gzip
 import os
+import struct
 import sys
 import unittest
+
+import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -43,6 +47,50 @@ class TestSampleOrder(TempDirTest):
         ids, _ = load_chain(self.tmp)
         self.assertEqual(ids.tolist(), list(range(1, 20)))
         self.assertEqual(last_sample(self.tmp)[0], 19)
+
+
+def write_binary(path, name, first_id, volumes, width = 2):
+    ''' a binary sample file (src/writer.h) holding rows of volumes '''
+    volumes = np.asarray(volumes)
+    header = struct.pack('<4sIIIQQ', b'BIBS', 1, volumes.shape[1], width, first_id, len(volumes))
+    body = volumes.astype('<u2' if width == 2 else '<u4').tobytes()
+    with open(os.path.join(path, name), 'wb') as f:
+        f.write(gzip.compress(header + body))
+
+
+class TestBinaryFiles(TempDirTest):
+
+    def test_read(self):
+        write_binary(self.tmp, '000000000001.bin.gz', 1, [[1, 2, 3], [4, 5, 6]])
+        ids, samples = load_chain(self.tmp)
+        self.assertEqual(ids.tolist(), [1, 2])
+        self.assertEqual(samples.tolist(), [[1, 2, 3], [4, 5, 6]])
+        self.assertEqual(last_sample(self.tmp), (2, [4, 5, 6]))
+
+    def test_wide_volumes(self):
+        write_binary(self.tmp, '000000000001.bin.gz', 1, [[70000, 1, 100000]], width = 4)
+        self.assertEqual(load_chain(self.tmp)[1].tolist(), [[70000, 1, 100000]])
+
+    def test_mixed_with_csv(self):
+        write_samples(self.tmp, '000000000001.csv', 1, 3)
+        write_binary(self.tmp, '000000000004.bin.gz', 4, [[4, 4, 4], [5, 5, 5]])
+        ids, samples = load_chain(self.tmp)
+        self.assertEqual(ids.tolist(), [1, 2, 3, 4, 5])
+        self.assertEqual(samples[:, 0].tolist(), [1, 2, 3, 4, 5])
+        self.assertEqual(last_sample(self.tmp), (5, [5, 5, 5]))
+
+    def test_damaged_files(self):
+        write_binary(self.tmp, '000000000001.bin.gz', 1, [[1, 2, 3], [4, 5, 6]])
+        path = os.path.join(self.tmp, '000000000001.bin.gz')
+        with open(path, 'rb') as f:
+            data = gzip.decompress(f.read())
+        for damaged, message in ((data[:-2], 'truncated'), (data[:10], 'truncated'),
+                                 (b'XXXX' + data[4:], 'not a sample file'), (None, 'unreadable')):
+            with open(path, 'wb') as f:
+                f.write(b'not gzip at all' if damaged is None else gzip.compress(damaged))
+            with self.subTest(message = message):
+                with self.assertRaisesRegex(DataError, message):
+                    load_chain(self.tmp)
 
 
 class TestChainFiles(TempDirTest):

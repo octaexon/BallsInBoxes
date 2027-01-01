@@ -18,7 +18,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 sys.path.insert(0, ROOT)
 
 from bibtools.config import Config
-from bibtools.data   import SEEDS_FILE
+from bibtools.data   import SEEDS_FILE, load_chain
 
 BIB_EXEC = os.environ.get('BIB_EXEC')
 needs_exec = unittest.skipUnless(BIB_EXEC and os.path.isfile(BIB_EXEC),
@@ -69,12 +69,15 @@ def analysis_file(project, row):
 
 
 def samples(project, row):
-    ''' contents of all data files, in file name order '''
-    contents = []
-    for name in sorted(glob.glob(os.path.join(data_dir(project, row), '*.csv'))):
-        with open(name) as f:
-            contents.append(f.read())
-    return ''.join(contents)
+    ''' a chain's samples as csv lines (ID, then volumes), whatever the
+        format of its files; empty if it has none '''
+    ids, volumes = load_chain(data_dir(project, row))
+    return ''.join(','.join(str(v) for v in [i] + list(sample)) + '\n' for i, sample in zip(ids, volumes))
+
+
+def data_files(project, row):
+    return sorted(os.path.basename(p) for p in glob.glob(os.path.join(data_dir(project, row), '*'))
+                  if not p.endswith(SEEDS_FILE))
 
 
 def seeds(project, row):

@@ -7,6 +7,7 @@
 
 CXX      ?= c++
 CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra
+LDLIBS   ?= -lz
 
 SOURCES  := src/chain.cpp src/options.cpp src/writer.cpp
 HEADERS  := $(wildcard src/*.h)
@@ -17,11 +18,11 @@ all: bin/bib3d
 
 bin/bib3d: src/main.cpp $(SOURCES) $(HEADERS)
 	@mkdir -p bin
-	$(CXX) $(CXXFLAGS) -I src src/main.cpp $(SOURCES) -o $@
+	$(CXX) $(CXXFLAGS) -I src src/main.cpp $(SOURCES) -o $@ $(LDLIBS)
 
 bin/test_simulator: tests/test_simulator.cpp $(SOURCES) $(HEADERS)
 	@mkdir -p bin
-	$(CXX) $(CXXFLAGS) -I src tests/test_simulator.cpp $(SOURCES) -o $@
+	$(CXX) $(CXXFLAGS) -I src tests/test_simulator.cpp $(SOURCES) -o $@ $(LDLIBS)
 
 test: bin/bib3d bin/test_simulator
 	./tests/run_tests

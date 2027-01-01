@@ -26,7 +26,7 @@ int main(int argc, char ** argv)
         RandomEngine engine { o.seed };
         TransferFactors const factors { o.x, o.y, o.tableSize };
         Chain chain { o.volume, o.slices, o.minimumVolume, factors, engine, o.start };
-        SampleWriter writer { o.output, o.startID + 1, o.perFile };
+        SampleWriter writer { o.output, o.startID + 1, o.perFile, o.format };
 
         for (long long sample = 0; sample < o.samples; ++sample)
         {

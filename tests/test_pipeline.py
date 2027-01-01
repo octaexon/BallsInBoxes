@@ -9,7 +9,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from helpers import ROW, TempDirTest, analysis_file, needs_exec, samples, seeds
+from helpers import ROW, TempDirTest, analysis_file, data_files, needs_exec, samples, seeds
 from bibtools.analysis import read_analysis
 from bibtools.config   import Config
 from bibtools.simulate import run_seed
@@ -81,6 +81,24 @@ class TestSeeds(TempDirTest):
         self.simulate(self.project('p'), [dict(ROW, batch = '500')])
         runs = seeds(self.project('p'), ROW)
         self.assertEqual([r['first_sample_id'] for r in runs], ['1', '2', '401'])
+
+    def test_formats(self):
+        # binary by default; csv on request; a csv chain resumed in binary
+        # reads as one chain
+        binary, csv_row = dict(ROW, rng_seed = '4'), dict(ROW, rng_seed = '4', format = 'csv')
+        self.simulate(self.project('b'), [binary])
+        self.simulate(self.project('c'), [csv_row])
+        self.assertEqual(data_files(self.project('b'), binary), ['000000000001.bin.gz', '000000000002.bin.gz'])
+        self.assertEqual(data_files(self.project('c'), csv_row), ['000000000001.csv', '000000000002.csv'])
+        self.assertEqual(samples(self.project('b'), binary), samples(self.project('c'), csv_row))
+
+        self.simulate(self.project('c'), [dict(binary, batch = '500')])
+        self.assertEqual(data_files(self.project('c'), csv_row),
+                         ['000000000001.csv', '000000000002.csv', '000000000401.bin.gz'])
+        lines = samples(self.project('c'), csv_row).splitlines()
+        self.assertEqual([int(line.split(',')[0]) for line in lines], list(range(1, 501)))
+        result = self.run_command('analyse', self.project('c'), [dict(binary, batch = '500')])
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
 
     def test_longer_burn_in_continues_shorter_one(self):
         shorter = dict(ROW, burn = '10', rng_seed = '5')

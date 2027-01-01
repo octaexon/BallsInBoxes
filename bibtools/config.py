@@ -40,6 +40,7 @@ class Config:
     minimum_volume: int = 1            # least volume of a slice
     matrix_dimension: int = 2000       # weight ratios precomputed below this volume
     save_interval: int = 100000        # samples per data file
+    format: str = 'binary'             # of the data files: binary or csv
 
     @classmethod
     def from_row(cls, row):
@@ -57,6 +58,9 @@ class Config:
             if field.name not in present:
                 continue
             text = present[field.name]
+            if field.name == 'format':
+                values['format'] = text
+                continue
             kind = float if field.name in ('x', 'y') else int
             try:
                 value = kind(text)
@@ -79,7 +83,8 @@ class Config:
                   (self.matrix_dimension >= 1, 'matrix_dimension must be at least 1'),
                   (self.save_interval >= 1, 'save_interval must be at least 1'),
                   (self.rng_seed is None or self.rng_seed >= 0, 'rng_seed must not be negative'),
-                  (self.max_batch is None or self.max_batch >= self.batch, 'max_batch must be at least batch'))
+                  (self.max_batch is None or self.max_batch >= self.batch, 'max_batch must be at least batch'),
+                  (self.format in ('binary', 'csv'), 'format must be binary or csv'))
         for ok, message in checks:
             if not ok:
                 raise ConfigError(message)
@@ -131,7 +136,7 @@ class Config:
     def __str__(self):
         shown = ['{} : {:>6}'.format(field.name, '' if getattr(self, field.name) is None else
                                      int(getattr(self, field.name)) if field.name == 'auto' else getattr(self, field.name))
-                 for field in fields(self) if field.name not in ('matrix_dimension', 'save_interval')]
+                 for field in fields(self) if field.name not in ('matrix_dimension', 'save_interval', 'format')]
         return ' | '.join(shown)
 
 

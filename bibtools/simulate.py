@@ -79,7 +79,8 @@ def run_simulator(executable, config, directory, samples, period, start = None):
                '--volume', str(config.volume), '--slices', str(config.time), '--period', str(period),
                '--x', str(config.x), '--y', str(config.y), '--samples', str(samples),
                '--min-volume', str(config.minimum_volume), '--table-size', str(config.matrix_dimension),
-               '--per-file', str(config.save_interval), '--seed', str(seed), '--output', directory]
+               '--per-file', str(config.save_interval), '--format', config.format,
+               '--seed', str(seed), '--output', directory]
     if start:
         command += ['--start-id', str(start[0]), '--start', ','.join(str(v) for v in start[1])]
 

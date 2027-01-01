@@ -55,10 +55,15 @@ class TestColumns(unittest.TestCase):
                                        ('burn', '0', 'burn must be at least 1'),
                                        ('batch', '0', 'batch must be at least 1'),
                                        ('max_batch', '10', 'max_batch must be at least batch'),
-                                       ('rng_seed', '-1', 'rng_seed must not be negative')):
+                                       ('rng_seed', '-1', 'rng_seed must not be negative'),
+                                       ('format', 'json', 'format must be binary or csv')):
             with self.subTest(column = column, value = value):
                 with self.assertRaisesRegex(ConfigError, message):
                     Config.from_row(dict(ROW, **{column: value}))
+
+    def test_format(self):
+        self.assertEqual(Config.from_row(ROW).format, 'binary')
+        self.assertEqual(Config.from_row(dict(ROW, format = 'csv')).format, 'csv')
 
     def test_max_samples(self):
         self.assertEqual(Config.from_row(ROW).max_samples(), 100 * 400)

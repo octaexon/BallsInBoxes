@@ -1,13 +1,18 @@
 ''' a chain's samples, as the simulator writes them
 
-    A chain's directory holds csv files; each line is a sample ID followed by
-    the slice volumes. Files are named by their first sample ID (older
-    versions named them by timestamps), so samples are always put in order by
-    ID, not by file name.
+    A chain's directory holds sample files in either of the simulator's
+    formats (src/writer.h): gzip-compressed binary (.bin.gz), or csv, each
+    line a sample ID followed by the slice volumes. A chain may mix them.
+    Files are named by their first sample ID (older versions named csv files
+    by timestamps), so samples are always put in order by ID, not by file
+    name.
 '''
 
+import gzip
 import os
 import re
+import struct
+import zlib
 
 import numpy as np
 
@@ -16,7 +21,14 @@ import numpy as np
 # not .csv, since every csv file in a data directory is read as samples
 SEEDS_FILE = 'seeds.tsv'
 
-ID_NAME = re.compile(r'^\d{12}\.csv$')
+ID_NAME = re.compile(r'^\d{12}\.(csv|bin\.gz)$')
+EXTENSIONS = ('.csv', '.bin.gz')
+
+# header of a binary file: magic, version, slices, bytes per volume, first
+# sample ID, number of samples
+HEADER = struct.Struct('<4sIIIQQ')
+MAGIC = b'BIBS'
+VOLUME_TYPES = {2: np.dtype('<u2'), 4: np.dtype('<u4')}
 
 
 class DataError(Exception):
@@ -24,16 +36,18 @@ class DataError(Exception):
 
 
 def sample_files(directory):
-    ''' the csv files of a directory, sorted by name; empty if it is absent '''
+    ''' the sample files of a directory, sorted by name; empty if it is absent '''
     try:
         names = os.listdir(directory)
     except FileNotFoundError:
         return []
-    return sorted(os.path.join(directory, name) for name in names if name.endswith('.csv'))
+    return sorted(os.path.join(directory, name) for name in names if name.endswith(EXTENSIONS))
 
 
 def read_file(path):
     ''' a file's rows as a 2d integer array: ID, then the slice volumes '''
+    if path.endswith('.bin.gz'):
+        return read_binary(path)
     with open(path) as f:
         text = f.read().strip()
     if not text:
@@ -45,6 +59,27 @@ def read_file(path):
     if values.size != lines * width:
         raise DataError('rows of different lengths in {}'.format(path))
     return values.reshape(lines, width)
+
+
+def read_binary(path):
+    ''' a binary file's rows, as read_file; raises DataError '''
+    try:
+        with open(path, 'rb') as f:
+            data = gzip.decompress(f.read())
+    except (OSError, EOFError, zlib.error) as err:
+        raise DataError('unreadable file {}: {}'.format(path, err)) from None
+    if len(data) < HEADER.size:
+        raise DataError('truncated file {}'.format(path))
+    magic, version, slices, width, first_id, count = HEADER.unpack_from(data)
+    if magic != MAGIC or version != 1 or width not in VOLUME_TYPES:
+        raise DataError('not a sample file of a known version: {}'.format(path))
+    if len(data) != HEADER.size + count * slices * width:
+        raise DataError('truncated file {}'.format(path))
+
+    rows = np.empty((count, slices + 1), dtype = np.int64)
+    rows[:, 0] = np.arange(first_id, first_id + count)
+    rows[:, 1:] = np.frombuffer(data, dtype = VOLUME_TYPES[width], offset = HEADER.size).reshape(count, slices)
+    return rows
 
 
 def load_chain(directory):
@@ -95,3 +130,4 @@ def last_sample(directory):
     if not ids.size:
         return None
     return int(ids[-1]), [int(v) for v in samples[-1]]
+

@@ -99,7 +99,13 @@ class TestSimulatorExitStatus(TempDirTest):
         volumes = ','.join(['20'] * 10)
         result = subprocess.run(self.args(self.tmp, '--start-id', '40', '--start', volumes))
         self.assertEqual(result.returncode, 0)
-        self.assertEqual(sorted(os.listdir(self.tmp)), ['000000000041.csv', '000000000043.csv'])
+        self.assertEqual(sorted(os.listdir(self.tmp)), ['000000000041.bin.gz', '000000000043.bin.gz'])
+
+    def test_format(self):
+        self.assertRejected(self.args(self.tmp, '--format', 'json'), "--format takes binary or csv, not 'json'")
+        result = subprocess.run(self.args(self.tmp, '--format', 'csv'))
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(sorted(os.listdir(self.tmp)), ['000000000001.csv', '000000000003.csv'])
 
     def test_unwritable_output_directory(self):
         result = subprocess.run(self.args(os.path.join(self.tmp, 'absent')), stderr = subprocess.PIPE)

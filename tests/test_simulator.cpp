@@ -4,7 +4,8 @@
 // tests for the simulator:
 //   1. the random initial configuration has the requested total volume and
 //      respects the minimum slice volume, for every minimum volume
-//   2. the writer keeps every sample: no file overwrites another
+//   2. the writer keeps every sample: no file overwrites another; binary
+//      files hold the same samples as csv files
 //   3. a run is reproducible from its seed, and different seeds differ
 //   4. the chain samples the exact distribution: for small systems every
 //      configuration is enumerated and its exact probability compared with
@@ -19,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <dirent.h>
 #include <unistd.h>
@@ -30,6 +32,8 @@
 #include <sstream>
 #include <string>
 #include <vector>
+
+#include <zlib.h>
 
 static int failures = 0;
 
@@ -140,16 +144,15 @@ std::string readAll(std::string const & dir)
 
 
 void runChain(std::string const & dir, long long sampleCount, long writePeriod, long long zeroCount,
-              unsigned long long seed = 1)
+              unsigned long long seed = 1, Format format = Format::Csv, long volume = 200)
 {
-    long const volume = 200;
     int  const slices = 10;
     long const samplePeriod = 5;
 
     RandomEngine engine { seed };
     TransferFactors factors { 0.5, 0.5, 50 };
     Chain chain { volume, slices, 1, factors, engine };
-    SampleWriter writer { dir, zeroCount + 1, writePeriod };
+    SampleWriter writer { dir, zeroCount + 1, writePeriod, format };
     for (long long s = 0; s < sampleCount; ++s)
     {
         for (long m = 0; m < samplePeriod; ++m) { chain.step(); }
@@ -184,6 +187,95 @@ void testWriterKeepsAllSamples()
           "sample IDs should run 1..73");
 
     removeDir(dir);
+}
+
+
+// names of the files of a directory with the given suffix, sorted
+std::vector<std::string> filesEnding(std::string const & dir, std::string const & suffix)
+{
+    std::vector<std::string> names;
+    DIR * d = opendir(dir.c_str());
+    if (!d) { return names; }
+    while (dirent * entry = readdir(d))
+    {
+        std::string name = entry->d_name;
+        if (name.size() >= suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0)
+        {
+            names.push_back(name);
+        }
+    }
+    closedir(d);
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+std::uint64_t littleEndian(std::vector<unsigned char> const & bytes, std::size_t at, int width)
+{
+    std::uint64_t value = 0;
+    for (int b = width - 1; b >= 0; --b) { value = (value << 8) | bytes[at + b]; }
+    return value;
+}
+
+// decodes the binary files of a directory into csv lines, with each file's
+// name, as readAll gives for csv files; checks each header
+std::string readAllBinary(std::string const & dir, int expectedWidth)
+{
+    std::string all;
+    for (auto const & name : filesEnding(dir, ".bin.gz"))
+    {
+        gzFile in = gzopen((dir + "/" + name).c_str(), "rb");
+        std::vector<unsigned char> bytes;
+        unsigned char buffer[65536];
+        int n;
+        while (in && (n = gzread(in, buffer, sizeof buffer)) > 0) { bytes.insert(bytes.end(), buffer, buffer + n); }
+        if (in) { gzclose(in); }
+
+        CHECK(bytes.size() >= 32 && std::string(bytes.begin(), bytes.begin() + 4) == "BIBS", name + ": header");
+        if (bytes.size() < 32) { return all; }
+        std::uint64_t version = littleEndian(bytes, 4, 4), slices = littleEndian(bytes, 8, 4);
+        int width = static_cast<int>(littleEndian(bytes, 12, 4));
+        std::uint64_t first = littleEndian(bytes, 16, 8), count = littleEndian(bytes, 24, 8);
+        CHECK(version == 1, name + ": version");
+        CHECK(width == expectedWidth, name + ": bytes per volume " + std::to_string(width));
+        CHECK(bytes.size() == 32 + count * slices * width, name + ": length");
+        if (bytes.size() != 32 + count * slices * width) { return all; }
+
+        // the csv file of the same samples would have this name
+        all += name.substr(0, name.size() - 7) + ".csv\n";
+        for (std::uint64_t s = 0; s < count; ++s)
+        {
+            all += std::to_string(first + s);
+            for (std::uint64_t t = 0; t < slices; ++t)
+            {
+                all += "," + std::to_string(littleEndian(bytes, 32 + (s * slices + t) * width, width));
+            }
+            all += "\n";
+        }
+    }
+    return all;
+}
+
+
+void testBinaryMatchesCsv()
+{
+    // volumes below 65536 are stored in 2 bytes, larger ones in 4
+    for (long volume : { 200L, 700000L })
+    {
+        std::string csv = makeTempDir(), binary = makeTempDir();
+        CHECK(!csv.empty() && !binary.empty(), "could not create temporary directories");
+        if (csv.empty() || binary.empty()) { return; }
+
+        runChain(csv,    23, 10, 4, 99, Format::Csv,    volume);
+        runChain(binary, 23, 10, 4, 99, Format::Binary, volume);
+
+        std::string a = readAll(csv), b = readAllBinary(binary, volume < 65536 ? 2 : 4);
+        CHECK(!a.empty(), "csv chain wrote no samples");
+        CHECK(a == b, "binary files do not hold the csv files' samples, volume " + std::to_string(volume));
+        CHECK(filesEnding(binary, ".bin.gz").size() == 3, "expected 3 binary files");
+
+        removeDir(csv);
+        removeDir(binary);
+    }
 }
 
 
@@ -324,6 +416,7 @@ int main()
     testInitialVolume();
     testWriterKeepsAllSamples();
     testReproducibleFromSeed();
+    testBinaryMatchesCsv();
     testExactDistribution();
 
     if (failures)

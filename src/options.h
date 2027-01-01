@@ -5,6 +5,8 @@
 #ifndef OPTIONS_H
 #define OPTIONS_H
 
+#include "writer.h"
+
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -20,6 +22,7 @@ struct Options
     long               minimumVolume = 1;      // least volume of a slice
     long               tableSize     = 2000;   // weight ratios precomputed for volumes below this
     long long          perFile       = 100000; // samples per output file
+    Format             format        = Format::Binary; // of the output files
     unsigned long long seed          = 0;      // seed of the random engine
     std::string        output;                 // existing directory for the output files
     long long          startID       = 0;      // ID of the start configuration; samples follow it

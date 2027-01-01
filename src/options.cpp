@@ -68,6 +68,13 @@ namespace
         }
     }
 
+    Format parseFormat(std::string const & text)
+    {
+        if (text == "binary") { return Format::Binary; }
+        if (text == "csv")    { return Format::Csv; }
+        throw UsageError { "--format takes binary or csv, not '" + text + "'" };
+    }
+
     void require(bool condition, std::string const & message)
     {
         if (!condition)
@@ -94,6 +101,7 @@ Options parseOptions(int argc, char ** argv)
         { "per-file",    [&](std::string const & v) { o.perFile       = parseInteger<long long>("per-file", v); } },
         { "seed",        [&](std::string const & v) { o.seed          = parseSeed(v); } },
         { "output",      [&](std::string const & v) { o.output        = v; } },
+        { "format",      [&](std::string const & v) { o.format        = parseFormat(v); } },
         { "start-id",    [&](std::string const & v) { o.startID       = parseInteger<long long>("start-id", v); } },
         { "start",       [&](std::string const & v) { o.start         = parseVolumes(v); } },
     };
@@ -163,7 +171,7 @@ std::string usage(std::string const & program)
            "       --seed S --output DIR [options]\n"
            "\n"
            "Runs a balls-in-boxes Markov chain and writes a sample every P attempted moves\n"
-           "to csv files in DIR, which must exist.\n"
+           "to files in DIR, which must exist.\n"
            "\n"
            "  --volume V       total volume\n"
            "  --slices T       number of slices, at least 3\n"
@@ -175,6 +183,8 @@ std::string usage(std::string const & program)
            "  --min-volume M   least volume of a slice (default 1)\n"
            "  --table-size D   weight ratios precomputed for volumes below D (default 2000)\n"
            "  --per-file K     samples per file (default 100000)\n"
+           "  --format F       binary (gzip-compressed; see src/writer.h) or csv\n"
+           "                   (default binary)\n"
            "  --start V1,...   start configuration, one volume per slice (default: random)\n"
            "  --start-id I     ID of the start configuration; samples are numbered from\n"
            "                   I + 1 (default 0)\n"

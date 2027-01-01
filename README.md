@@ -14,7 +14,8 @@ Results of the analysis are presented in:
 1. Either download or clone the repository.
 2. Move to code root directory: `cd BallsInBoxes`
 3. Run: `make`
-to compile the C++17 simulator into `bin/bib3d`.
+to compile the C++17 simulator into `bin/bib3d`. It needs zlib, which macOS
+provides; on Debian or Ubuntu, install `zlib1g-dev`.
 4. Install the Python dependencies: `pip install -r requirements.txt`
 (numpy and matplotlib; Python 3.10 or later).
 
@@ -33,9 +34,13 @@ Everything is run through one command, `./bib`:
 (`python3 -m bibtools` is the same as `./bib`, and the older commands
 `./simulator`, `./analyser`, `./plotphase` and `./plotexponent` still work.)
 `./bib simulate` simulates and saves the sampling data, placing it in a project
-`data` subdirectory, under one directory per configuration. Each data file is named by the ID of its first sample (e.g.
-`000000000001.csv`); each row holds a sample ID followed by the slice volumes.
-Older data directories with timestamp-named files are still read correctly:
+`data` subdirectory, under one directory per configuration. Each data file is
+named by the ID of its first sample, e.g. `000000000001.bin.gz`. By default the
+files are gzip-compressed binary, about 4 times smaller than csv and far faster
+to read; the format is described in `src/writer.h`. With `format` set to `csv`
+in the configuration, they are csv files instead (`000000000001.csv`), each row
+a sample ID followed by the slice volumes. A chain may mix the two, and older
+data directories with timestamp-named csv files are still read correctly:
 samples are always ordered by sample ID. Rerunning `./bib simulate` resumes a chain
 from its last saved sample.
 
@@ -64,8 +69,8 @@ required:
 Optional columns, with defaults set in `./bibtools/config.py`, are
 `minimum_volume` (smallest allowed slice volume, default 1), `matrix_dimension`
 (size of the precomputed weight tables, default 2000), `save_interval` (samples
-per data file, default 100000), `rng_seed`, and `auto` and `max_batch` (both
-below). An empty cell counts as absent, so rows may leave optional columns
+per data file, default 100000), `format` (`binary`, the default, or `csv`),
+`rng_seed`, and `auto` and `max_batch` (both below). An empty cell counts as absent, so rows may leave optional columns
 blank. For example:
 ```
 volume,time,period,burn,x,y,batch,rng_seed,auto
@@ -163,8 +168,8 @@ can also be run by hand; `bin/bib3d --help` lists its options. For example
 bin/bib3d --volume 4000 --slices 80 --period 4000 --x 1.5 --y 7 --samples 1000 \
           --seed 1 --output some/existing/directory
 ```
-writes 1000 samples, one every 4000 attempted moves, from a random start. It
-checks its options and exits with status 1, and a message, if any is invalid.
+writes 1000 samples, one every 4000 attempted moves, from a random start, in
+the binary format (`--format csv` for csv). It checks its options and exits with status 1, and a message, if any is invalid.
 
 ## Code layout
 
@@ -179,6 +184,7 @@ checks its options and exits with status 1, and a message, if any is invalid.
 | `bibtools/data.py` | reading chains |
 | `bibtools/analysis.py`, `chainstats.py`, `autoburn.py`, `centre.py` | analysis and its statistics |
 | `bibtools/phases.py`, `plots.py` | phase classification and plots |
+| `tools/benchmark.py` | speed benchmark |
 
 ## Tests
 
@@ -194,6 +200,10 @@ distribution: for small systems (3 to 5 slices) every configuration is
 enumerated, its exact probability computed from the weights, and compared with
 its frequency in a long chain. The error estimates are checked against processes
 with a known autocorrelation time.
+
+`tools/benchmark.py` times the simulator (nanoseconds per attempted move at
+three points of the phase diagram) and writing and reading a long chain in
+each format; use it to compare changes on one machine.
 
 ## Customization
 
