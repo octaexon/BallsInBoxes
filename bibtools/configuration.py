@@ -1,12 +1,16 @@
+import hashlib
 import logging
 import os
 import re
+import secrets
+from datetime import datetime
 from subprocess import run
 
 from bibtools.container import ParameterDict
 from bibtools.parameter import Parameter
 
-from bibtools.defaults  import (VOLUME, TIME, PERIOD, BURN, X, Y, BATCH)
+from bibtools.defaults  import (VOLUME, TIME, PERIOD, BURN, X, Y, BATCH, RNG_SEED, RUN_SEED, SEEDS_FILE)
+from bibtools.defaults  import (AUTO, MAX_BATCH, AUTO_MAX_BATCH_FACTOR)
 from bibtools.defaults  import (MINIMUM_VOLUME, MATRIX_DIMENSION, SAVE_INTERVAL)
 from bibtools.defaults  import (MINIMUM_VOLUME_VALUE, MATRIX_DIMENSION_VALUE, SAVE_INTERVAL_VALUE)
 from bibtools.defaults  import (OUTPUT_PATH, SEED)
@@ -33,9 +37,15 @@ class Configuration(ParameterDict):
         self[X]                = Parameter(X)
         self[Y]                = Parameter(Y)
         self[BATCH]            = Parameter(BATCH)
+        self[RNG_SEED]         = Parameter(RNG_SEED)
+        self[AUTO]             = Parameter(AUTO)
+        self[MAX_BATCH]        = Parameter(MAX_BATCH)
         self[MINIMUM_VOLUME]   = Parameter(MINIMUM_VOLUME  , MINIMUM_VOLUME_VALUE)
         self[MATRIX_DIMENSION] = Parameter(MATRIX_DIMENSION, MATRIX_DIMENSION_VALUE)
         self[SAVE_INTERVAL]    = Parameter(SAVE_INTERVAL   , SAVE_INTERVAL_VALUE)
+        # set per run by simulate; its position here is its position on the
+        # simulator's command line
+        self[RUN_SEED]         = Parameter(RUN_SEED)
         self[OUTPUT_PATH]      = Parameter(OUTPUT_PATH)
         self[SEED]             = Parameter(SEED)
 
@@ -51,6 +61,10 @@ class Configuration(ParameterDict):
             output_path : string
                 path to save simulated data
         '''
+        # identifies this configuration's chain, before simulate alters period
+        # and batch for burn-in or resumption
+        chain_identity = '|'.join(str(self[key]) for key in (VOLUME, TIME, PERIOD, BURN, X, Y))
+
         if seed_burn is None:
             seed_burn = self[BURN].values[0]
 
@@ -86,6 +100,10 @@ class Configuration(ParameterDict):
 
         self[OUTPUT_PATH].values = output_path
 
+        # the first sample this run writes follows the seed sample, if any
+        first_sample_id = (self[SEED].values[0] if self[SEED].values else 0) + 1
+        self[RUN_SEED].values = self.run_seed(chain_identity, first_sample_id)
+
         # pass arguments to simulator
         command = [simulation_exec] + self.to_command_line()
         try:
@@ -100,16 +118,78 @@ class Configuration(ParameterDict):
             logger.error('simulator exited with status {}'.format(result.returncode))
             raise SimulationError()
 
+        self.record_seed(output_path, first_sample_id)
+
+
+    def run_seed(self, chain_identity, first_sample_id):
+        ''' seed for one simulator run
+
+            arguments:
+            ----------
+            chain_identity : string
+                parameters identifying the chain
+            first_sample_id : int
+                ID of the first sample the run writes
+
+            returns:
+            --------
+            seed : int in [0, 2**63)
+                with an rng_seed configured, derived from it, the chain and
+                the run's first sample, so that the pipeline reproduces the
+                same data and different chains or runs get unrelated seeds;
+                otherwise drawn at random
+        '''
+        if not self[RNG_SEED].values:
+            return secrets.randbits(63)
+
+        material = '|'.join([str(self[RNG_SEED].values[0]), chain_identity, str(first_sample_id)])
+        digest   = hashlib.sha256(material.encode()).digest()
+        return int.from_bytes(digest[:8], 'big') >> 1
+
+
+    def record_seed(self, output_path, first_sample_id):
+        ''' append this run's seed to the seeds file of its data directory '''
+        seeds_file = os.path.join(output_path, SEEDS_FILE)
+        new_file   = not os.path.exists(seeds_file)
+        with open(seeds_file, 'a') as f:
+            if new_file:
+                f.write('first_sample_id\tsamples\tperiod\trun_seed\trng_seed\ttime\n')
+            f.write('\t'.join([str(first_sample_id),
+                                str(self[BATCH].values[0]),
+                                str(self[PERIOD].values[0]),
+                                str(self[RUN_SEED].values[0]),
+                                ' '.join(str(v) for v in self[RNG_SEED].values),
+                                datetime.now().isoformat(timespec = 'seconds')]) + '\n')
+
 
 
     def to_command_line(self):
         ''' presents parameters as a valid command line '''
         holder = []
         for key, parameter in self.items():
-            if not key in [BURN]:
+            if not key in [BURN, RNG_SEED, AUTO, MAX_BATCH]:
                 holder += parameter.to_command_line()
         return holder
 
+
+
+    def auto(self):
+        ''' whether burn-in and sample count are sized automatically '''
+        return bool(self[AUTO].values and self[AUTO].values[0])
+
+
+    def max_batch(self):
+        ''' with auto, the most samples to collect '''
+        if self[MAX_BATCH].values:
+            return self[MAX_BATCH].values[0]
+        return AUTO_MAX_BATCH_FACTOR * self[BATCH].values[0]
+
+
+    def chain_key(self):
+        ''' identifies the rows whose chains may share data: the same volume,
+            slices, period and point. Such rows reuse each other's burn-in, so
+            they must run one after another, in order. '''
+        return tuple(str(self[key]) for key in (VOLUME, TIME, PERIOD, X, Y))
 
 
     def generate_full_path(self, base_path):
@@ -181,7 +261,7 @@ class Configuration(ParameterDict):
             seeds are sorted with highest burn in value first
         '''
         # subpath specified by parameters (volume, time, period, burn)
-        params_regex = '_'.join([str(self[VOLUME]), str(self[TIME]), str(self[PERIOD]), BURN.token, '(\d+)'])
+        params_regex = '_'.join([str(self[VOLUME]), str(self[TIME]), str(self[PERIOD]), BURN.token, r'(\d+)'])
         # subpath specified by points (x,y)
         points_sub = '_'.join([str(self[X]), str(self[Y])])
 
@@ -207,4 +287,4 @@ class Configuration(ParameterDict):
 
     def __str__(self):
         ''' representation for logging display '''
-        return ' | '.join([repr(v) for (k, v) in self.items() if not k in [MATRIX_DIMENSION, SAVE_INTERVAL, OUTPUT_PATH, SEED]])
+        return ' | '.join([repr(v) for (k, v) in self.items() if not k in [MATRIX_DIMENSION, SAVE_INTERVAL, OUTPUT_PATH, SEED, RUN_SEED]])

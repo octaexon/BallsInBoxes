@@ -15,6 +15,7 @@
 #include "space_time_writer.h"
 
 #include "metropolis_hastings.h"
+#include "random_engine.h"
 
 #include <string>
 #include <iostream>
@@ -27,6 +28,9 @@ int main(int argc, char ** argv)
     try
     {
         InputHandler ih { argc, argv };
+
+        // the run's only source of randomness
+        RandomEngine engine { ih.getSeed() };
 
         // create acceptance probability calculator object
         AcceptanceProbability ap 
@@ -49,7 +53,7 @@ int main(int argc, char ** argv)
                 new SpaceTime 
                 { 
                     ih.getTotalVolume(), ih.getSliceCount(), ih.getMinimumVolume(),
-                        ih.getTransformCount(), ih.getData() 
+                        ih.getTransformCount(), ih.getData(), engine
                 },
                     ih.getSamplePeriod() 
             },
@@ -57,7 +61,7 @@ int main(int argc, char ** argv)
         };
 
         // run simulation
-        metropolisHastings(sw, ap);
+        metropolisHastings(sw, ap, engine);
     }
     catch(ArgumentException const & ie)
     {

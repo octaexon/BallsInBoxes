@@ -21,13 +21,16 @@ class HelpInterrupt(Exception):
 
 
 
-def parse_command_line(argv):
+def parse_command_line(argv, jobs = False):
     ''' parse command line options
 
         arguments:
         ----------
         argv : list of strings
             command line options
+
+        jobs : bool
+            whether to accept --jobs
 
         methodology:
         ------------
@@ -38,19 +41,24 @@ def parse_command_line(argv):
         h       : help
         project : relative path to root directory
         config  : relative path to configuration file
+        jobs    : number of configurations to run at once; 0 for one per
+                  processor (the default)
 
         returns:
         --------
         project_dir : string
         config_file : string
             names
+        job_count : int, only if jobs
+            at least 1
     '''
     project_dir = PROJECT_DIR
     config_file = CONFIG_FILE
+    job_count   = 0
 
-
+    long_options = ['project=', 'config='] + (['jobs='] if jobs else [])
     try:
-        opts, args = getopt.getopt(argv, 'h', ['project=', 'config='])
+        opts, args = getopt.getopt(argv, 'h', long_options)
     except getopt.GetoptError as err:
         logger = logging.getLogger(__name__)
         logger.error('command line {}'.format(sys.exc_info()[1]))
@@ -66,11 +74,28 @@ def parse_command_line(argv):
         elif opt == '--config':
             config_file = arg
 
+        elif opt == '--jobs':
+            try:
+                job_count = int(arg)
+                if job_count < 0:
+                    raise ValueError
+            except ValueError:
+                logger = logging.getLogger(__name__)
+                logger.error('--jobs takes a non-negative integer, not {}'.format(arg))
+                raise CommandLineError()
+
         else:
             logger = logging.getLogger(__name__)
             logger.error('unhandled option : ({}, {})'.format(opt, arg))
             raise CommandLineError()
 
+    if args:
+        logger = logging.getLogger(__name__)
+        logger.error('unexpected argument(s): {}'.format(' '.join(args)))
+        raise CommandLineError()
+
+    if jobs:
+        return (project_dir, config_file, job_count or os.cpu_count() or 1)
     return (project_dir, config_file)
 
 

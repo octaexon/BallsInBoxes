@@ -113,9 +113,9 @@ class TestConfigurationSimulate(TempDirTest):
 class TestSimulatorExitStatus(TempDirTest):
     ''' the C++ simulator must exit non-zero on error '''
 
-    # V T period x y samples minvol matdim writeperiod outdir
+    # V T period x y samples minvol matdim writeperiod seed outdir
     def args(self, outdir):
-        return [BIB_EXEC, '200', '10', '5', '0.5', '0.5', '4', '1', '50', '2', outdir]
+        return [BIB_EXEC, '200', '10', '5', '0.5', '0.5', '4', '1', '50', '2', '7', outdir]
 
     def test_too_few_arguments(self):
         result = subprocess.run([BIB_EXEC, '200'], stderr = subprocess.PIPE)

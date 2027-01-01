@@ -6,22 +6,23 @@
 #ifndef RANDOM_BOOL_H
 #define RANDOM_BOOL_H
 
+#include "random_engine.h"
 #include <random>
 
 
 class RandomBool
 {
     public:
-        RandomBool() : generator_(std::random_device()()) {}
+        explicit RandomBool(RandomEngine & engine) : engine_(engine) {}
 
         bool operator()(double probability)
         {
             std::bernoulli_distribution boolRandom(probability);
-            return boolRandom(generator_);
+            return boolRandom(engine_);
         }
 
     private:
-        std::mt19937 generator_;
+        RandomEngine & engine_;
 };
 
 

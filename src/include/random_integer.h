@@ -6,22 +6,24 @@
 #ifndef RANDOM_INTEGER_H
 #define RANDOM_INTEGER_H
 
+#include "random_engine.h"
 #include <random>
 
 
 class RandomInteger
 {
     public:
-        RandomInteger() : generator_(std::random_device()()) {}
+        explicit RandomInteger(RandomEngine & engine) : engine_(engine) {}
 
-        int operator()(double limitLower, double limitUpper)
+        // uniform on [limitLower, limitUpper]
+        long operator()(long limitLower, long limitUpper)
         {
-            std::uniform_int_distribution<int> integerRandom(limitLower, limitUpper);
-            return integerRandom(generator_);
+            std::uniform_int_distribution<long> integerRandom(limitLower, limitUpper);
+            return integerRandom(engine_);
         }
 
     private:
-        std::mt19937 generator_;
+        RandomEngine & engine_;
 };
 
 

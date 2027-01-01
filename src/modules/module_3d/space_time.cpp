@@ -8,11 +8,13 @@
 #include "random_integer.h"
 
 SpaceTime::SpaceTime(long volumeTotal, int sliceCount, int minimumVolume,
-                     long long transformCount, std::vector<long> const & data) :
+                     long long transformCount, std::vector<long> const & data,
+                     RandomEngine & engine) :
     data_(1,std::vector<long>(sliceCount)),
     volumeTotal_(volumeTotal),
     sliceCount_(sliceCount),
     volumeSliceMin_(minimumVolume),
+    transformRandom_(engine),
     transformCount_(transformCount),
     transformCounter_(0LL)
 {
@@ -49,7 +51,7 @@ SpaceTime::SpaceTime(long volumeTotal, int sliceCount, int minimumVolume,
         //        (sliceCount - 1)!
         //
 
-        RandomInteger indexRandom;
+        RandomInteger indexRandom { engine };
 
         // used to test whether a slot is as yet used up
         bool const used   = true;

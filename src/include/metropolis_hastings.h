@@ -9,7 +9,8 @@
 
 #include "interface_space_time.h"
 #include "acceptance_probability.h"
+#include "random_engine.h"
 
-void metropolisHastings(ISpaceTime & st, AcceptanceProbability const & ap);
+void metropolisHastings(ISpaceTime & st, AcceptanceProbability const & ap, RandomEngine & engine);
 
 #endif

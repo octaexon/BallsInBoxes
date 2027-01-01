@@ -24,6 +24,7 @@ InputHandler::InputHandler(int argc, char ** argv)
         minimumVolume_   = fromCString<int>(*(++i));
         matrixDimension_ = fromCString<long>(*(++i));
         writePeriod_     = fromCString<long>(*(++i));
+        seed_            = fromCString<unsigned long long>(*(++i));
         outputDir_       = std::string(*(++i));
     }
     else

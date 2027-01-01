@@ -1,6 +1,6 @@
 # generic plotter preferences
 
-PLOT_TITLE_PREFS  = {'s' : '$phase\ diagram$', 'fontsize' : 18}
+PLOT_TITLE_PREFS  = {'s' : r'$phase\ diagram$', 'fontsize' : 18}
 PLOT_XLABEL_PREFS = {'s' : '$b_1$'           , 'fontsize' : 15}
 PLOT_YLABEL_PREFS = {'s' : '$b_2$'           , 'fontsize' : 15}
 PLOT_FIGURE_PREFS = {'figsize' : (6,6)       , 'facecolor' : 'white'}

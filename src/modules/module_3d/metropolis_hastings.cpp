@@ -7,9 +7,9 @@
 #include "metropolis_hastings.h"
 #include "random_integer.h"
 
-void metropolisHastings(ISpaceTime & st, AcceptanceProbability const & ap)
+void metropolisHastings(ISpaceTime & st, AcceptanceProbability const & ap, RandomEngine & engine)
 {
-    RandomInteger indexRandom;
+    RandomInteger indexRandom { engine };
 
     while(!st.acquired())
     {
