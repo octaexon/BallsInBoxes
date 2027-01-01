@@ -113,19 +113,53 @@ class TestConfigurationSimulate(TempDirTest):
 class TestSimulatorExitStatus(TempDirTest):
     ''' the C++ simulator must exit non-zero on error '''
 
-    # V T period x y samples minvol matdim writeperiod seed outdir
-    def args(self, outdir):
-        return [BIB_EXEC, '200', '10', '5', '0.5', '0.5', '4', '1', '50', '2', '7', outdir]
+    def args(self, outdir, *extra):
+        return [BIB_EXEC, '--volume', '200', '--slices', '10', '--period', '5', '--x', '0.5', '--y', '0.5',
+                '--samples', '4', '--table-size', '50', '--per-file', '2', '--seed', '7',
+                '--output', outdir] + list(extra)
 
-    def test_too_few_arguments(self):
-        result = subprocess.run([BIB_EXEC, '200'], stderr = subprocess.PIPE)
-        self.assertNotEqual(result.returncode, 0)
+    def assertRejected(self, args, message):
+        result = subprocess.run(args, stdout = subprocess.PIPE, stderr = subprocess.PIPE)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(message.encode(), result.stderr)
+        self.assertEqual(os.listdir(self.tmp), [])
 
-    def test_invalid_argument(self):
+    def test_missing_options(self):
+        self.assertRejected([BIB_EXEC, '--volume', '200'], '--slices is required')
+
+    def test_invalid_number(self):
         args = self.args(self.tmp)
-        args[1] = 'lots'
-        result = subprocess.run(args, stderr = subprocess.PIPE)
-        self.assertNotEqual(result.returncode, 0)
+        args[2] = '200lots'
+        self.assertRejected(args, "--volume takes an integer, not '200lots'")
+
+    def test_unknown_option(self):
+        self.assertRejected(self.args(self.tmp, '--volumes', '3'), 'unknown option --volumes')
+
+    def test_repeated_option(self):
+        self.assertRejected(self.args(self.tmp, '--seed', '8'), '--seed given twice')
+
+    def test_too_few_slices(self):
+        args = self.args(self.tmp)
+        args[4] = '2'
+        self.assertRejected(args, '--slices must be at least 3')
+
+    def test_start_configuration_checked(self):
+        volumes = ['20'] * 10
+        self.assertRejected(self.args(self.tmp, '--start', ','.join(volumes[:9])), 'one volume per slice')
+        self.assertRejected(self.args(self.tmp, '--start', ','.join(volumes[:9] + ['21'])), 'add up to --volume')
+        self.assertRejected(self.args(self.tmp, '--start', ','.join(['0', '40'] + volumes[:8])), 'below --min-volume')
+        self.assertRejected(self.args(self.tmp, '--start-id', '3'), '--start-id needs --start')
+
+    def test_help(self):
+        result = subprocess.run([BIB_EXEC, '--help'], stdout = subprocess.PIPE)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn(b'--volume', result.stdout)
+
+    def test_start_configuration_numbers_samples(self):
+        volumes = ','.join(['20'] * 10)
+        result = subprocess.run(self.args(self.tmp, '--start-id', '40', '--start', volumes))
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(sorted(os.listdir(self.tmp)), ['000000000041.csv', '000000000043.csv'])
 
     def test_unwritable_output_directory(self):
         result = subprocess.run(self.args(os.path.join(self.tmp, 'absent')), stderr = subprocess.PIPE)

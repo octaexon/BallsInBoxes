@@ -1,0 +1,52 @@
+// main.cpp
+//
+// bib3d: runs a balls-in-boxes Markov chain for (2+1)-dimensional causal
+// dynamical triangulations and writes its samples; see usage() in options.cpp
+
+#include "chain.h"
+#include "options.h"
+#include "writer.h"
+
+#include <cstdlib>
+#include <exception>
+#include <iostream>
+
+int main(int argc, char ** argv)
+{
+    std::string const program = argc > 0 ? argv[0] : "bib3d";
+    try
+    {
+        Options const o = parseOptions(argc, argv);
+        if (o.help)
+        {
+            std::cout << usage(program);
+            return EXIT_SUCCESS;
+        }
+
+        RandomEngine engine { o.seed };
+        TransferFactors const factors { o.x, o.y, o.tableSize };
+        Chain chain { o.volume, o.slices, o.minimumVolume, factors, engine, o.start };
+        SampleWriter writer { o.output, o.startID + 1, o.perFile };
+
+        for (long long sample = 0; sample < o.samples; ++sample)
+        {
+            for (long move = 0; move < o.period; ++move)
+            {
+                chain.step();
+            }
+            writer.add(chain.volumes());
+        }
+        writer.finish();
+    }
+    catch (UsageError const & e)
+    {
+        std::cerr << program << ": error: " << e.what() << "\n\n" << usage(program);
+        return EXIT_FAILURE;
+    }
+    catch (std::exception const & e)
+    {
+        std::cerr << program << ": error: " << e.what() << "\n";
+        return EXIT_FAILURE;
+    }
+    return EXIT_SUCCESS;
+}

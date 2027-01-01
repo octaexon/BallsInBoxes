@@ -164,11 +164,17 @@ class Configuration(ParameterDict):
 
 
     def to_command_line(self):
-        ''' presents parameters as a valid command line '''
+        ''' the simulator's command line options '''
+        flags = [(VOLUME, '--volume'), (TIME, '--slices'), (PERIOD, '--period'), (X, '--x'), (Y, '--y'),
+                 (BATCH, '--samples'), (MINIMUM_VOLUME, '--min-volume'), (MATRIX_DIMENSION, '--table-size'),
+                 (SAVE_INTERVAL, '--per-file'), (RUN_SEED, '--seed'), (OUTPUT_PATH, '--output')]
         holder = []
-        for key, parameter in self.items():
-            if not key in [BURN, RNG_SEED, AUTO, MAX_BATCH]:
-                holder += parameter.to_command_line()
+        for key, flag in flags:
+            holder += [flag, str(self[key].values[0])]
+        if self[SEED].values:
+            # the start configuration: its sample ID, then its slice volumes
+            holder += ['--start-id', str(self[SEED].values[0]),
+                       '--start', ','.join(str(v) for v in self[SEED].values[1:])]
         return holder
 
 
