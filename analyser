@@ -3,12 +3,13 @@
 import logging
 import sys
 
-from   bibtools.defaults      import (DATA_DIR, ANALYSES_DIR, BATCH, BURN)
+from   bibtools.defaults      import (DATA_DIR, ANALYSES_DIR, BATCH, BURN, DISCARDED)
 import bibtools.io            as     bibio
 
 from   bibtools.configuration import Configuration
 from   bibtools.data          import Data
 from   bibtools.analysis      import Analysis
+from   bibtools.autoburn      import plan
 from   bibtools.usage         import usage
 
 def main(argv):
@@ -84,10 +85,27 @@ def main(argv):
         ## DATA ANALYSIS ##
 
         data = Data()
+        burn  = cfg[BURN].values[0]
+        batch = cfg[BATCH].values[0]
 
         # load data from input path
         try:
-            data.load_nonindexed_samples(full_input_path, cfg[BATCH].values[0])
+            if cfg.auto():
+                # every sample, less those the automatic burn-in discards
+                data.load_nonindexed_samples(full_input_path, batch, everything = True)
+                p = plan(data.samples, burn, batch)
+                if not p.done:
+                    logger.warning('auto : chain has {} samples, short of the {} needed; '
+                                   'rerun simulator, or raise max_batch'.format(len(data.samples), p.needed))
+                if p.retained < batch:
+                    logger.error('insufficient samples after discarding {} as burn-in'.format(p.discard))
+                    raise IndexError
+                data.samples = data.samples[p.discard:]
+                burn        += p.discard
+                discarded    = p.discard
+            else:
+                data.load_nonindexed_samples(full_input_path, batch)
+                discarded    = 0
         except (OSError, FileNotFoundError, ValueError, IndexError):
             logger.warning('skipping configuration')
             continue
@@ -98,7 +116,8 @@ def main(argv):
 
         # perform analysis
         try:
-            analysis.analyse(data.samples, cfg[BURN].values[0])
+            analysis.analyse(data.samples, burn)
+            analysis[DISCARDED].values = discarded
         except (KeyError, ValueError):
             logger.warning('skipping configuration')
             continue

@@ -55,12 +55,14 @@ def autocorrelation(x):
     return acf / acf[0]
 
 
-def integrated_autocorrelation_time(x):
+def integrated_autocorrelation_time(x, warn = True):
     ''' integrated autocorrelation time, with Sokal's automatic window
 
         arguments:
         ----------
         x : 1d array of samples, in chain order
+        warn : bool
+            log a warning if the chain is too short to find a window
 
         returns:
         --------
@@ -80,8 +82,9 @@ def integrated_autocorrelation_time(x):
 
     if window.size == 0:
         # no window found: the chain is far too short for its correlations
-        logger = logging.getLogger(__name__)
-        logger.warning('no autocorrelation window found: chain of {} samples is too short'.format(n))
+        if warn:
+            logger = logging.getLogger(__name__)
+            logger.warning('no autocorrelation window found: chain of {} samples is too short'.format(n))
         return float(max(taus[-1], 1.0 / n))
 
     return float(max(taus[window[0]], 1.0 / n))
@@ -107,7 +110,7 @@ def mean_with_error(x, warn = True):
     if n < 2:
         return mean, float('nan'), float('nan')
 
-    tau = integrated_autocorrelation_time(x)
+    tau = integrated_autocorrelation_time(x, warn = warn)
     error = float(np.sqrt(np.var(x, ddof = 1) * tau / n))
 
     if warn and n < MINIMUM_SAMPLES_PER_TAU * tau:

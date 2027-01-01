@@ -10,6 +10,7 @@ from bibtools.container import ParameterDict
 from bibtools.parameter import Parameter
 
 from bibtools.defaults  import (VOLUME, TIME, PERIOD, BURN, X, Y, BATCH, RNG_SEED, RUN_SEED, SEEDS_FILE)
+from bibtools.defaults  import (AUTO, MAX_BATCH, AUTO_MAX_BATCH_FACTOR)
 from bibtools.defaults  import (MINIMUM_VOLUME, MATRIX_DIMENSION, SAVE_INTERVAL)
 from bibtools.defaults  import (MINIMUM_VOLUME_VALUE, MATRIX_DIMENSION_VALUE, SAVE_INTERVAL_VALUE)
 from bibtools.defaults  import (OUTPUT_PATH, SEED)
@@ -37,6 +38,8 @@ class Configuration(ParameterDict):
         self[Y]                = Parameter(Y)
         self[BATCH]            = Parameter(BATCH)
         self[RNG_SEED]         = Parameter(RNG_SEED)
+        self[AUTO]             = Parameter(AUTO)
+        self[MAX_BATCH]        = Parameter(MAX_BATCH)
         self[MINIMUM_VOLUME]   = Parameter(MINIMUM_VOLUME  , MINIMUM_VOLUME_VALUE)
         self[MATRIX_DIMENSION] = Parameter(MATRIX_DIMENSION, MATRIX_DIMENSION_VALUE)
         self[SAVE_INTERVAL]    = Parameter(SAVE_INTERVAL   , SAVE_INTERVAL_VALUE)
@@ -164,10 +167,29 @@ class Configuration(ParameterDict):
         ''' presents parameters as a valid command line '''
         holder = []
         for key, parameter in self.items():
-            if not key in [BURN, RNG_SEED]:
+            if not key in [BURN, RNG_SEED, AUTO, MAX_BATCH]:
                 holder += parameter.to_command_line()
         return holder
 
+
+
+    def auto(self):
+        ''' whether burn-in and sample count are sized automatically '''
+        return bool(self[AUTO].values and self[AUTO].values[0])
+
+
+    def max_batch(self):
+        ''' with auto, the most samples to collect '''
+        if self[MAX_BATCH].values:
+            return self[MAX_BATCH].values[0]
+        return AUTO_MAX_BATCH_FACTOR * self[BATCH].values[0]
+
+
+    def chain_key(self):
+        ''' identifies the rows whose chains may share data: the same volume,
+            slices, period and point. Such rows reuse each other's burn-in, so
+            they must run one after another, in order. '''
+        return tuple(str(self[key]) for key in (VOLUME, TIME, PERIOD, X, Y))
 
 
     def generate_full_path(self, base_path):

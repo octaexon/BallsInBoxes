@@ -97,7 +97,7 @@ class Data:
 
 
 
-    def load_nonindexed_samples(self, input_path, batch):
+    def load_nonindexed_samples(self, input_path, batch, everything = False):
         ''' load a subset of samples 
 
             arguments:
@@ -106,11 +106,15 @@ class Data:
                 relative path to files
 
             batch : int
-                number of samples to return
+                number of samples to return, or with everything the least
+                number acceptable
+
+            everything : bool
+                return every sample rather than the first batch
         '''
         self.load_all_csv(input_path)
         # slice -- does not raise exception if indices out of range
-        self.samples = self.samples[:batch,1:]
+        self.samples = self.samples[:, 1:] if everything else self.samples[:batch,1:]
 
         if self.samples.shape[0] < batch:
             logger = logging.getLogger(__name__)

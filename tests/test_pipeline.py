@@ -47,7 +47,7 @@ class Pipeline:
         os.mkdir(os.path.join(self.prog, 'bin'))
         os.symlink(os.path.abspath(BIB_EXEC), os.path.join(self.prog, 'bin', 'bib3d'))
 
-    def run(self, script, project, rows):
+    def run(self, script, project, rows, *options):
         config = os.path.join(self.root, 'config.csv')
         with open(config, 'w', newline = '') as f:
             wtr = csv.DictWriter(f, fieldnames = list(rows[0].keys()))
@@ -55,7 +55,7 @@ class Pipeline:
             wtr.writerows(rows)
         env = dict(os.environ, MPLBACKEND = 'Agg')
         return subprocess.run([sys.executable, os.path.join(self.prog, script),
-                               '--project', project, '--config', config],
+                               '--project', project, '--config', config] + list(options),
                               stdout = subprocess.PIPE, stderr = subprocess.PIPE,
                               cwd = self.root, env = env)
 

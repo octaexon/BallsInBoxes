@@ -35,6 +35,10 @@ Y                = ParameterKey('y'               , float, 'Y')
 BATCH            = ParameterKey('batch'           , int  , 'S')
 # optional: base seed making the whole pipeline reproducible
 RNG_SEED         = ParameterKey('rng_seed'        , int  , 'RS')
+# optional: 1 to size burn-in and sample count automatically (bibtools/autoburn.py)
+AUTO             = ParameterKey('auto'            , int  , 'AU')
+# optional: with auto, the most samples to collect; default AUTO_MAX_BATCH_FACTOR * batch
+MAX_BATCH        = ParameterKey('max_batch'       , int  , 'MB')
 
 
 ## SIMULATION PARAMETER KEYS ##
@@ -82,6 +86,10 @@ GAMMA_TAU        = ParameterKey('gamma_tau'       , float, 'GAT')
 SIGMA_TAU        = ParameterKey('sigma_tau'       , float, 'SIT')
 DELTA_TAU        = ParameterKey('delta_tau'       , float, 'DET')
 
+# samples discarded as extra burn-in (auto), and samples analysed
+DISCARDED        = ParameterKey('discarded'       , int  , 'DI')
+SAMPLES_USED     = ParameterKey('samples_used'    , int  , 'SU')
+
 # error key of each observable
 ERROR_KEYS       = {GAMMA : GAMMA_ERROR, SIGMA : SIGMA_ERROR, DELTA : DELTA_ERROR}
 
@@ -99,6 +107,14 @@ DRIFT_KEYS       = {GAMMA : GAMMA_DRIFT, SIGMA : SIGMA_DRIFT, DELTA : DELTA_DRIF
 
 # burn-in should last at least this many autocorrelation times
 MINIMUM_BURN_TAUS     = 20.0
+# with auto, sampling continues until this many samples per autocorrelation
+# time remain after the burn-in (twice the level below which errors are
+# reported unreliable), up to max_batch samples
+TARGET_SAMPLES_PER_TAU = 100.0
+AUTO_MAX_BATCH_FACTOR  = 100
+# with auto, each extension aims this far past the currently estimated need,
+# since the estimate of tau usually grows as the chain does
+AUTO_OVERSHOOT         = 1.25
 # halves of a chain differing by more than this many standard errors
 # indicate drift: the chain has not equilibrated
 MAXIMUM_DRIFT_SIGMAS  = 3.0

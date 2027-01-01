@@ -11,10 +11,44 @@ from bibtools.parameter import Parameter
 from bibtools.defaults  import (GAMMA, SIGMA, DELTA, AVG_DATA, AVG_CENTRED_DATA)
 from bibtools.defaults  import (GAMMA_ERROR, SIGMA_ERROR, DELTA_ERROR, GAMMA_TAU, SIGMA_TAU, DELTA_TAU)
 from bibtools.defaults  import (BURN_TAUS, GAMMA_DRIFT, SIGMA_DRIFT, DELTA_DRIFT, DRIFT_KEYS)
-from bibtools.defaults  import (MINIMUM_BURN_TAUS, MAXIMUM_DRIFT_SIGMAS)
+from bibtools.defaults  import (MINIMUM_BURN_TAUS, MAXIMUM_DRIFT_SIGMAS, DISCARDED, SAMPLES_USED)
 
 from bibtools.centre    import centre_samples
 from bibtools.chainstats import mean_with_error, drift
+
+
+def observable_samples(samples):
+    ''' per-sample gamma, sigma and delta statistics
+
+        arguments:
+        ----------
+        samples : 2d numpy array, one configuration (slice volumes) per row
+
+        returns:
+        --------
+        (gamma_sample, sigma_sample, delta_sample) : 1d numpy arrays
+            1 / smallest slice volume; sum of squared volumes / total volume
+            squared; sum of absolute neighbouring differences / (2 * total
+            volume). The reported gamma and delta are 1 minus the means of
+            the first and last.
+    '''
+    # shifted (by 1) samples (needed for delta)
+    shifted_samples = np.concatenate((samples[:,1:], samples[:,:1]), axis = 1)
+
+    # useful powers of total volume
+    volume = np.sum(samples[0])
+    volume_squared = volume ** 2
+
+    # sample sigma = sum of squared volumes / total volume squared
+    sigma_sample = np.sum(samples * samples / volume_squared, axis = 1)
+
+    # sample delta = sum of absolute differences / (2 * total volume)
+    delta_sample = (np.sum(  np.absolute(samples - shifted_samples)   , axis = 1)  / (2 * volume)  )
+
+    # sample gamma = 1 / minimum volume occurring in the sample
+    gamma_sample = 1 / np.amin(samples, axis = 1)
+
+    return gamma_sample, sigma_sample, delta_sample
 
 
 class Analysis(ParameterDict):
@@ -38,6 +72,8 @@ class Analysis(ParameterDict):
         self[GAMMA_DRIFT]      = Parameter(GAMMA_DRIFT)
         self[SIGMA_DRIFT]      = Parameter(SIGMA_DRIFT)
         self[DELTA_DRIFT]      = Parameter(DELTA_DRIFT)
+        self[DISCARDED]        = Parameter(DISCARDED)
+        self[SAMPLES_USED]     = Parameter(SAMPLES_USED)
 
     def analyse(self, samples, burn = None):
         ''' analyse observable properties of samples from markov chain
@@ -68,21 +104,8 @@ class Analysis(ParameterDict):
         # centre samples
         centred_samples = centre_samples(samples)
 
-        # shifted (by 1) samples (needed for delta)
-        shifted_samples = np.concatenate((samples[:,1:], samples[:,:1]), axis = 1)
-
-        # useful powers of total volume
-        volume = np.sum(samples[0])
-        volume_squared = volume ** 2
-
-        # sample sigma = sum of squared volumes / total volume squared
-        sigma_sample = np.sum(samples * samples / volume_squared, axis = 1)
-
-        # sample delta = sum of absolute differences / (2 * total volume)
-        delta_sample = (np.sum(  np.absolute(samples - shifted_samples)   , axis = 1)  / (2 * volume)  )
-
-        # sample gamma = 1 / minimum volume occurring in the sample
-        gamma_sample = 1 / np.amin(samples, axis = 1)
+        gamma_sample, sigma_sample, delta_sample = observable_samples(samples)
+        self[SAMPLES_USED].values = len(samples)
 
         # average over the all samples, with errors from the autocorrelation
         gamma_mean, gamma_error, gamma_tau = mean_with_error(gamma_sample)
