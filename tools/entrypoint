@@ -1,0 +1,11 @@
+#! /bin/sh
+# the container's entrypoint (see Dockerfile):
+#   benchmark [args]   tools/benchmark.py [args]
+#   <command> [args]   ./bib <command> [args], e.g. simulate or analyse
+set -e
+cd /opt/bib
+if [ "$1" = benchmark ]; then
+    shift
+    exec python3 tools/benchmark.py "$@"
+fi
+exec ./bib "$@"

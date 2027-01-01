@@ -201,6 +201,7 @@ the binary format (`--format csv` for csv). It checks its options and exits with
 | `bibtools/analysis.py`, `chainstats.py`, `autoburn.py`, `centre.py` | analysis and its statistics |
 | `bibtools/phases.py`, `plots.py` | phase classification and plots |
 | `tools/benchmark.py`, `crosscheck.py` | speed benchmark; statistical comparison of two simulators |
+| `Dockerfile`, `tools/entrypoint` | the container image and its entrypoint |
 
 ## Tests
 
@@ -219,7 +220,23 @@ with a known autocorrelation time.
 
 `tools/benchmark.py` times the simulator (nanoseconds per attempted move at
 three points of the phase diagram) and writing and reading a long chain in
-each format; use it to compare changes on one machine.
+each format; use it to compare changes on one machine. To compare machines,
+`--chains all` (one chain per processor) or `--chains cores` (one per physical
+core) runs that many chains at once and reports the machine's throughput, and
+`--price` with its price per hour adds the cost of 10^12 moves.
+
+## Docker
+
+```bash
+docker build --platform linux/amd64 -t bib .
+docker run --rm bib                          # tools/benchmark.py
+docker run --rm bib benchmark --chains all   # with its options
+docker run --rm bib simulate --project ... --config ...
+```
+builds an image with the simulator, `bibtools` and `tools/`, for running in
+the cloud. `docker build --target test .` also runs the tests; on an Arm Mac,
+give `--platform linux/arm64`, as two tests fail under x86-64 emulation
+(a missing program exits with status 127 instead of failing to start).
 
 A change that alters the random stream, so that outputs can no longer be
 compared exactly, can be checked with `tools/crosscheck.py --reference
