@@ -7,6 +7,8 @@
 #include "options.h"
 #include "writer.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
@@ -24,8 +26,9 @@ int main(int argc, char ** argv)
         }
         if (o.version)
         {
+            // version 3: files written whole (via .partial) and --flush-seconds;
             // version 2: the xoshiro256++ generator; version 1 used mt19937_64
-            std::cout << "bib3d 2 " << Random::NAME << "\n";
+            std::cout << "bib3d 3 " << Random::NAME << "\n";
             return EXIT_SUCCESS;
         }
 
@@ -36,10 +39,34 @@ int main(int argc, char ** argv)
         Chain chain { o.volume, o.slices, o.minimumVolume, factors, random, o.start };
         SampleWriter writer { o.output, o.startID + 1, o.perFile, o.format };
 
+        // with --flush-seconds, the clock is read about once every 10^5
+        // moves, which costs nothing measurable
+        using Clock = std::chrono::steady_clock;
+        std::chrono::duration<double> const flushAfter { o.flushSeconds };
+        long long const checkEvery = std::max(1L, 100000L / o.period);
+        auto lastFile = Clock::now();
+        long long files = 0;
+
         for (long long sample = 0; sample < o.samples; ++sample)
         {
             chain.run(o.period);
             writer.add(chain.volumes());
+            if (o.flushSeconds > 0 && (sample + 1) % checkEvery == 0)
+            {
+                auto const now = Clock::now();
+                if (writer.files() != files)
+                {
+                    // add() wrote a full file since the last check
+                    files = writer.files();
+                    lastFile = now;
+                }
+                else if (now - lastFile >= flushAfter && writer.buffered() > 0)
+                {
+                    writer.flush();
+                    files = writer.files();
+                    lastFile = now;
+                }
+            }
         }
         writer.finish();
     }

@@ -16,6 +16,11 @@
 //       bytes 24-31   number of samples
 //
 // csv: NNNNNNNNNNNN.csv, one line per sample: its ID, then the volumes.
+//
+// Each file is written as NAME.partial, flushed to disk and then renamed to
+// NAME, so a file under its final name is always whole: a run that is killed
+// (a spot VM preempted, say) leaves at most one .partial file, which readers
+// ignore, and the chain resumes from the last whole file.
 
 #ifndef WRITER_H
 #define WRITER_H
@@ -33,8 +38,14 @@ class SampleWriter
 
         // buffers a sample, writing a file once perFile samples are buffered
         void add(std::vector<long> const & sample);
-        // writes any samples still buffered
+        // writes any samples buffered now, as a file of fewer than perFile
+        void flush();
+        // writes any samples still buffered, at the end of a run
         void finish();
+        // samples buffered and not yet written
+        long long buffered() const { return static_cast<long long>(buffer_.size()); }
+        // files written so far
+        long long files() const { return files_; }
 
     private:
         void write();
@@ -46,6 +57,7 @@ class SampleWriter
         long long   perFile_;
         Format      format_;
         std::vector<std::vector<long>> buffer_;
+        long long   files_ = 0;
 };
 
 #endif

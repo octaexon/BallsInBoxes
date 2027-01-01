@@ -98,6 +98,7 @@ Options parseOptions(int argc, char ** argv)
         { "samples",     [&](std::string const & v) { o.samples       = parseInteger<long long>("samples", v); } },
         { "min-volume",  [&](std::string const & v) { o.minimumVolume = parseInteger<long>("min-volume", v); } },
         { "per-file",    [&](std::string const & v) { o.perFile       = parseInteger<long long>("per-file", v); } },
+        { "flush-seconds", [&](std::string const & v) { o.flushSeconds = parseReal("flush-seconds", v); } },
         { "seed",        [&](std::string const & v) { o.seed          = parseSeed(v); } },
         { "output",      [&](std::string const & v) { o.output        = v; } },
         { "format",      [&](std::string const & v) { o.format        = parseFormat(v); } },
@@ -151,6 +152,7 @@ Options parseOptions(int argc, char ** argv)
     require(o.period >= 1, "--period must be at least 1");
     require(o.samples >= 1, "--samples must be at least 1");
     require(o.perFile >= 1, "--per-file must be at least 1");
+    require(o.flushSeconds >= 0, "--flush-seconds must be at least 0");
     require(o.startID >= 0, "--start-id must be at least 0");
     require(!given.count("start-id") || given.count("start"), "--start-id needs --start");
 
@@ -185,6 +187,9 @@ std::string usage(std::string const & program)
            "  --output DIR     directory for the sample files\n"
            "  --min-volume M   least volume of a slice (default 1)\n"
            "  --per-file K     samples per file (default 100000)\n"
+           "  --flush-seconds S  also end a file once S seconds have passed since the\n"
+           "                   last, so that a killed run loses at most S seconds of\n"
+           "                   samples (default 0: only when it holds K samples)\n"
            "  --format F       binary (gzip-compressed; see src/writer.h) or csv\n"
            "                   (default binary)\n"
            "  --start V1,...   start configuration, one volume per slice (default: random)\n"

@@ -21,6 +21,7 @@ struct Options
     long long          samples       = 0;      // samples to write
     long               minimumVolume = 1;      // least volume of a slice
     long long          perFile       = 100000; // samples per output file
+    double             flushSeconds  = 0.0;    // write a file at least this often; 0: only when full
     Format             format        = Format::Binary; // of the output files
     unsigned long long seed          = 0;      // seed of the random number generator
     std::string        output;                 // existing directory for the output files

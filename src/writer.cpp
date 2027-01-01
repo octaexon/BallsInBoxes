@@ -8,6 +8,10 @@
 #include <fstream>
 #include <stdexcept>
 
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <zlib.h>
 
 
@@ -19,6 +23,36 @@ namespace
         for (int b = 0; b < bytes; ++b)
         {
             out.push_back(static_cast<unsigned char>(value >> (8 * b)));
+        }
+    }
+
+    // flushes a written file to disk; file systems that cannot (some network
+    // mounts) are left to flush it themselves
+    void syncFile(std::string const & path)
+    {
+        int fd = ::open(path.c_str(), O_RDONLY);
+        if (fd < 0)
+        {
+            throw std::runtime_error { "cannot reopen output file " + path };
+        }
+        int const result = ::fsync(fd);
+        int const error = errno;
+        ::close(fd);
+        if (result != 0 && error != EINVAL && error != ENOTSUP && error != ENOSYS)
+        {
+            throw std::runtime_error { "failed flushing output file " + path };
+        }
+    }
+
+    // flushes a directory's entries to disk, so that a rename survives a
+    // crash; where that is not possible it is skipped
+    void syncDirectory(std::string const & directory)
+    {
+        int fd = ::open(directory.c_str(), O_RDONLY);
+        if (fd >= 0)
+        {
+            ::fsync(fd);
+            ::close(fd);
         }
     }
 }
@@ -37,7 +71,7 @@ void SampleWriter::add(std::vector<long> const & sample)
     }
 }
 
-void SampleWriter::finish()
+void SampleWriter::flush()
 {
     if (!buffer_.empty())
     {
@@ -45,20 +79,33 @@ void SampleWriter::finish()
     }
 }
 
+void SampleWriter::finish()
+{
+    flush();
+}
+
 void SampleWriter::write()
 {
     char name[32];
     std::snprintf(name, sizeof name, "/%012lld.%s", nextID_, format_ == Format::Binary ? "bin.gz" : "csv");
     std::string const path = directory_ + name;
+    std::string const partial = path + ".partial";
 
     if (format_ == Format::Binary)
     {
-        writeBinary(path);
+        writeBinary(partial);
     }
     else
     {
-        writeCsv(path);
+        writeCsv(partial);
     }
+    syncFile(partial);
+    if (std::rename(partial.c_str(), path.c_str()) != 0)
+    {
+        throw std::runtime_error { "cannot rename " + partial + " to " + path };
+    }
+    syncDirectory(directory_);
+    ++files_;
     nextID_ += static_cast<long long>(buffer_.size());
     buffer_.clear();
 }

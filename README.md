@@ -26,7 +26,7 @@ provides; on Debian or Ubuntu, install `zlib1g-dev`.
 
 Everything is run through one command, `./bib`:
 ```bash
-./bib simulate      --project path/to/project --config path/to/config [--jobs n]
+./bib simulate      --project path/to/project --config path/to/config [--jobs n] [--flush-seconds s]
 ./bib analyse       --project path/to/project --config path/to/config
 ./bib plot-phase    --project path/to/project --config path/to/config
 ./bib plot-exponent --project path/to/project --config path/to/config
@@ -49,6 +49,18 @@ binary format (or, with `--to csv`, in csv), naming them by first sample ID.
 Each new file is read back and checked against the samples it replaces before
 the old file is removed, so an interrupted conversion can simply be rerun. Rerunning `./bib simulate` resumes a chain
 from its last saved sample.
+
+### Interruptions
+
+A run can be killed at any moment (a spot VM preempted, a laptop shut) and
+rerun: each chain resumes from its last saved sample, with no sample lost or
+repeated. The simulator writes each file under a `.partial` name, flushes it
+to disk and renames it, so a file under its final name is always whole; the
+`.partial` file of an interrupted run is ignored, and removed when the chain
+resumes. A file is also ended every `--flush-seconds` (default 600), however
+few samples it holds, so an interruption loses at most ten minutes of
+sampling; `--flush-seconds 0` writes files of `save_interval` samples only. A
+burn-in, being a single sample, restarts from the beginning.
 
 `./bib simulate` runs several configurations at once, one per processor by default;
 `--jobs n` sets how many (`--jobs 1` runs them one after another). Rows with the
@@ -127,7 +139,13 @@ it (`mt19937_64` in `seeds.tsv`, or a seeds file without a `generator` column)
 is reproduced only by the simulator of the `v1-mt19937` tag, built with the
 same C++ standard library; it remains valid, and chains of it can be resumed.
 Exact reproduction also needs the same sequence of runs: collecting 500 samples at once and collecting 400 then resuming to 500
-give different, equally valid, chains.
+give different, equally valid, chains. An interrupted run is such a case: the
+resumed run starts at the first unsaved sample with a seed of its own, so the
+chain differs from an uninterrupted one from there on. `seeds.tsv` records
+each run when it starts, so the interrupted run's row is followed by the row
+of the run that resumed it, whose first sample ID shows where the first
+stopped; its `samples` column is what it set out to write. How samples are
+split into files (`save_interval`, `--flush-seconds`) does not change them.
 
 `./bib analyse` analyses the data, calculating various observables/exponents,
 and places them in a project `analyses` subdirectory, with the average volume
