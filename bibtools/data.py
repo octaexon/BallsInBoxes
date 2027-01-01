@@ -39,7 +39,8 @@ class Data:
 
         # prepend path to each data file in list
         input_files = [input_path + '/' + ifile for ifile in input_files]
-        # sort filenames since most likely this will place samples in order
+        # sort filenames for a deterministic load order; the samples themselves
+        # are put in chain order by sample-id below
         input_files.sort()
 
         if not input_files:
@@ -88,6 +89,10 @@ class Data:
             logger = logging.getLogger(__name__)
             logger.error('duplicate samples in chain loaded from {}'.format(input_path))
             raise ValueError
+
+        # order samples by sample-id: file names need not sort chronologically
+        # (older versions named files by timestamps with month abbreviations)
+        self.samples = self.samples[np.argsort(self.samples[:,0], kind = 'stable')]
 
 
 

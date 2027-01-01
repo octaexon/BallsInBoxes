@@ -9,7 +9,7 @@ from datetime import datetime
 from   bibtools.defaults      import DATA_DIR, SIMULATION_EXEC
 import bibtools.io            as     bibio
 
-from   bibtools.configuration import Configuration
+from   bibtools.configuration import Configuration, SimulationError
 from   bibtools.data          import Data
 from   bibtools.usage         import usage
 
@@ -68,6 +68,7 @@ def main(argv):
         logger.error('terminating')
         sys.exit(2)
 
+    succeeded = 0
     for row in contents:
         # configurations for initial burn-in and later sample simulation
         burn_in_cfg = Configuration()
@@ -77,7 +78,7 @@ def main(argv):
         try:
             burn_in_cfg.set_values_from_dict(row)
             samples_cfg.set_values_from_dict(row)
-        except (KeyError, ValueError) as err:
+        except (KeyError, ValueError, TypeError) as err:
             logger.warning('skipping configuration\n')
             continue
 
@@ -119,7 +120,7 @@ def main(argv):
         # simulate
         try:
             burn_in_cfg.simulate(simulation_exec, indexed_seed, full_output_path, seed_burn)
-        except IndexError:
+        except (IndexError, SimulationError):
             logger.warning('skipping configuration')
             continue
 
@@ -136,7 +137,7 @@ def main(argv):
 
         try:
             samples_cfg.simulate(simulation_exec, indexed_seed, full_output_path)
-        except IndexError:
+        except (IndexError, SimulationError):
             logger.warning('skipping configuration')
             continue
 
@@ -145,6 +146,14 @@ def main(argv):
         logger.info('end time   : {}'.format(end_time))
         duration = end_time - start_time
         logger.info('duration   : {}'.format(duration))
+
+        succeeded += 1
+
+    # report failure to the caller if any configuration was skipped
+    failed = len(contents) - succeeded
+    if failed:
+        logger.error('{} of {} configurations failed'.format(failed, len(contents)))
+        sys.exit(1)
 
 
 if __name__ == '__main__':

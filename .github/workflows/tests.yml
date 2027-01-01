@@ -1,0 +1,40 @@
+name: tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / ${{ matrix.cxx }} / python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, cxx: g++,     python: '3.10' }
+          - { os: ubuntu-latest, cxx: g++,     python: '3.12' }
+          - { os: macos-latest,  cxx: clang++, python: '3.12' }
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install Python dependencies
+        run: python -m pip install numpy matplotlib
+
+      - name: Build with maker
+        run: ./maker CXX=${{ matrix.cxx }}
+
+      - name: Run tests
+        env:
+          CXX: ${{ matrix.cxx }}
+          MPLBACKEND: Agg
+        run: ./tests/run_tests

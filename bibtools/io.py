@@ -69,7 +69,7 @@ def parse_command_line(argv):
         else:
             logger = logging.getLogger(__name__)
             logger.error('unhandled option : ({}, {})'.format(opt, arg))
-            raise BibIOError()
+            raise CommandLineError()
 
     return (project_dir, config_file)
 
