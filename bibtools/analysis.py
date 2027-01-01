@@ -1,20 +1,31 @@
+''' analysis of a chain: the observables gamma, sigma and delta, with their
+    errors, autocorrelation times and equilibration checks
+
+    An analysis is a dict of name to a list of values, in the order written
+    to an analysis file: a csv file with one row per name, the name followed
+    by its values. Read back, the values are strings; number() converts them.
+'''
+
+import csv
 import math
 
-import numpy  as np
+import numpy as np
 
-import logging
-
-
-from bibtools.container import ParameterDict
-from bibtools.parameter import Parameter
-
-from bibtools.defaults  import (GAMMA, SIGMA, DELTA, AVG_DATA, AVG_CENTRED_DATA)
-from bibtools.defaults  import (GAMMA_ERROR, SIGMA_ERROR, DELTA_ERROR, GAMMA_TAU, SIGMA_TAU, DELTA_TAU)
-from bibtools.defaults  import (BURN_TAUS, GAMMA_DRIFT, SIGMA_DRIFT, DELTA_DRIFT, DRIFT_KEYS)
-from bibtools.defaults  import (MINIMUM_BURN_TAUS, MAXIMUM_DRIFT_SIGMAS, DISCARDED, SAMPLES_USED)
-
-from bibtools.centre    import centre_samples
+from bibtools.centre     import centre_samples
 from bibtools.chainstats import mean_with_error, drift
+
+
+OBSERVABLES = ('gamma', 'sigma', 'delta')
+
+# burn-in should last at least this many autocorrelation times
+MINIMUM_BURN_TAUS = 20.0
+# with auto, sampling continues until this many samples per autocorrelation
+# time remain after the burn-in (twice the level below which errors are
+# reported unreliable), up to max_batch samples
+TARGET_SAMPLES_PER_TAU = 100.0
+# halves of a chain differing by more than this many standard errors indicate
+# drift: the chain has not equilibrated
+MAXIMUM_DRIFT_SIGMAS = 3.0
 
 
 def observable_samples(samples):
@@ -32,129 +43,100 @@ def observable_samples(samples):
             volume). The reported gamma and delta are 1 minus the means of
             the first and last.
     '''
-    # shifted (by 1) samples (needed for delta)
-    shifted_samples = np.concatenate((samples[:,1:], samples[:,:1]), axis = 1)
-
-    # useful powers of total volume
+    shifted = np.concatenate((samples[:, 1:], samples[:, :1]), axis = 1)
     volume = np.sum(samples[0])
-    volume_squared = volume ** 2
 
-    # sample sigma = sum of squared volumes / total volume squared
-    sigma_sample = np.sum(samples * samples / volume_squared, axis = 1)
-
-    # sample delta = sum of absolute differences / (2 * total volume)
-    delta_sample = (np.sum(  np.absolute(samples - shifted_samples)   , axis = 1)  / (2 * volume)  )
-
-    # sample gamma = 1 / minimum volume occurring in the sample
     gamma_sample = 1 / np.amin(samples, axis = 1)
-
+    sigma_sample = np.sum(samples * samples / volume ** 2, axis = 1)
+    delta_sample = np.sum(np.absolute(samples - shifted), axis = 1) / (2 * volume)
     return gamma_sample, sigma_sample, delta_sample
 
 
-class Analysis(ParameterDict):
-    def __init__(self):
-        # initialize empty ParameterDict
-        super().__init__()
-
-        # load default parameters
-        self[GAMMA]            = Parameter(GAMMA)
-        self[SIGMA]            = Parameter(SIGMA)
-        self[DELTA]            = Parameter(DELTA)
-        self[AVG_DATA]         = Parameter(AVG_DATA)
-        self[AVG_CENTRED_DATA] = Parameter(AVG_CENTRED_DATA)
-        self[GAMMA_ERROR]      = Parameter(GAMMA_ERROR)
-        self[SIGMA_ERROR]      = Parameter(SIGMA_ERROR)
-        self[DELTA_ERROR]      = Parameter(DELTA_ERROR)
-        self[GAMMA_TAU]        = Parameter(GAMMA_TAU)
-        self[SIGMA_TAU]        = Parameter(SIGMA_TAU)
-        self[DELTA_TAU]        = Parameter(DELTA_TAU)
-        self[BURN_TAUS]        = Parameter(BURN_TAUS)
-        self[GAMMA_DRIFT]      = Parameter(GAMMA_DRIFT)
-        self[SIGMA_DRIFT]      = Parameter(SIGMA_DRIFT)
-        self[DELTA_DRIFT]      = Parameter(DELTA_DRIFT)
-        self[DISCARDED]        = Parameter(DISCARDED)
-        self[SAMPLES_USED]     = Parameter(SAMPLES_USED)
-
-    def analyse(self, samples, burn = None):
-        ''' analyse observable properties of samples from markov chain
+def analyse(samples, burn = None, discarded = None):
+    ''' analyses a chain
 
         arguments:
-        -----------
-        samples : numpy array
-            holds input samples to be analysed, in chain order (the
-            autocorrelation analysis depends on the order)
-
+        ----------
+        samples : 2d numpy array
+            the samples, in chain order (the autocorrelation analysis depends
+            on the order)
         burn : int, optional
             burn-in before the first sample, in sampling periods; if given,
             its length in autocorrelation times is recorded
+        discarded : int, optional
+            leading samples already discarded as extra burn-in
 
-        methodology:
-        ------------
-        produces statistics:
-            (sigma                      : float 
-             delta                      : float 
-             gamma                      : float 
-             average of samples         : list of floats 
-             average of centred samples : list of floats)
-        and, for each of gamma, sigma and delta, its statistical error and
-        integrated autocorrelation time (in samples), accounting for the
-        correlation between successive samples, and the drift between the
-        halves of the chain; see equilibration_problems
-        '''
-        # centre samples
-        centred_samples = centre_samples(samples)
+        returns:
+        --------
+        analysis : dict of name to list of values
+            gamma, sigma and delta; the average volume profile, as sampled and
+            centred; for each observable its error, integrated autocorrelation
+            time (in samples) and drift between the chain's halves; the
+            burn-in in autocorrelation times; discarded and analysed samples
+    '''
+    means, errors, taus, drifts = {}, {}, {}, {}
+    for name, series in zip(OBSERVABLES, observable_samples(samples)):
+        means[name], errors[name], taus[name] = mean_with_error(series)
+        drifts[name] = drift(series)
 
-        gamma_sample, sigma_sample, delta_sample = observable_samples(samples)
-        self[SAMPLES_USED].values = len(samples)
-
-        # average over the all samples, with errors from the autocorrelation
-        gamma_mean, gamma_error, gamma_tau = mean_with_error(gamma_sample)
-        sigma_mean, sigma_error, sigma_tau = mean_with_error(sigma_sample)
-        delta_mean, delta_error, delta_tau = mean_with_error(delta_sample)
-
+    result = {
         # gamma and delta are 1 - mean: the same error and correlation
-        self[GAMMA].values            = 1.0 - gamma_mean
-        self[SIGMA].values            = sigma_mean
-        self[DELTA].values            = 1.0 - delta_mean
-        self[GAMMA_ERROR].values      = gamma_error
-        self[SIGMA_ERROR].values      = sigma_error
-        self[DELTA_ERROR].values      = delta_error
-        self[GAMMA_TAU].values        = gamma_tau
-        self[SIGMA_TAU].values        = sigma_tau
-        self[DELTA_TAU].values        = delta_tau
+        'gamma': [1.0 - means['gamma']],
+        'sigma': [means['sigma']],
+        'delta': [1.0 - means['delta']],
+        'avg_data': np.mean(samples, axis = 0).tolist(),
+        'avg_centred_data': np.mean(centre_samples(samples), axis = 0).tolist(),
+    }
+    result.update({name + '_error': [errors[name]] for name in OBSERVABLES})
+    result.update({name + '_tau': [taus[name]] for name in OBSERVABLES})
 
-        # equilibration: drift between the chain's halves, and burn-in in
-        # units of the slowest observable's autocorrelation time (both burn
-        # and tau are in sampling periods)
-        self[GAMMA_DRIFT].values      = drift(gamma_sample)
-        self[SIGMA_DRIFT].values      = drift(sigma_sample)
-        self[DELTA_DRIFT].values      = drift(delta_sample)
-        if burn is not None:
-            slowest = max(gamma_tau, sigma_tau, delta_tau)
-            self[BURN_TAUS].values    = float(burn / slowest) if slowest > 0 else float('inf')
+    # burn and tau are both in sampling periods
+    slowest = max(taus.values())
+    result['burn_taus'] = [] if burn is None else [float(burn / slowest) if slowest > 0 else float('inf')]
+
+    result.update({name + '_drift': [drifts[name]] for name in OBSERVABLES})
+    result['discarded'] = [] if discarded is None else [discarded]
+    result['samples_used'] = [len(samples)]
+    return result
 
 
-    def equilibration_problems(self):
-        ''' reasons to doubt that the chain had equilibrated
+def number(analysis, name):
+    ''' the first value of an entry as a float, or None if it is absent '''
+    values = analysis.get(name) or []
+    return float(values[0]) if values else None
 
-            returns:
-            --------
-            problems : list of strings, empty if none were found; checks
-                whose statistics are absent (e.g. analyses written by older
-                versions) are skipped
-        '''
-        problems = []
 
-        burn_taus = self[BURN_TAUS].values
-        if burn_taus and not math.isnan(burn_taus[0]) and burn_taus[0] < MINIMUM_BURN_TAUS:
-            problems.append('burn-in of only {:.1f} autocorrelation times (at least {:.0f} advised)'
-                            .format(burn_taus[0], MINIMUM_BURN_TAUS))
+def equilibration_problems(analysis):
+    ''' reasons to doubt that the chain had equilibrated
 
-        for observable, key in DRIFT_KEYS.items():
-            values = self[key].values
-            if values and values[0] > MAXIMUM_DRIFT_SIGMAS:
-                problems.append('{} drifts: chain halves differ by {:.1f} standard errors'
-                                .format(observable.name, values[0]))
-        return problems
-        self[AVG_DATA].values         = np.mean(samples, axis = 0).tolist()
-        self[AVG_CENTRED_DATA].values = np.mean(centred_samples, axis = 0).tolist()
+        returns:
+        --------
+        problems : list of strings, empty if none were found; checks whose
+            statistics are absent (e.g. analyses written by older versions)
+            are skipped
+    '''
+    problems = []
+    burn_taus = number(analysis, 'burn_taus')
+    if burn_taus is not None and not math.isnan(burn_taus) and burn_taus < MINIMUM_BURN_TAUS:
+        problems.append('burn-in of only {:.1f} autocorrelation times (at least {:.0f} advised)'
+                        .format(burn_taus, MINIMUM_BURN_TAUS))
+
+    for name in OBSERVABLES:
+        z = number(analysis, name + '_drift')
+        if z is not None and z > MAXIMUM_DRIFT_SIGMAS:
+            problems.append('{} drifts: chain halves differ by {:.1f} standard errors'.format(name, z))
+    return problems
+
+
+def write_analysis(path, config, analysis):
+    ''' writes the configuration's rows, then the analysis's '''
+    with open(path, 'w', newline = '') as f:
+        wtr = csv.writer(f)
+        for name, values in list(config.rows()) + list(analysis.items()):
+            wtr.writerow([name] + [str(v) for v in values])
+
+
+def read_analysis(path):
+    ''' an analysis file as a dict of name to list of strings; raises OSError '''
+    with open(path, newline = '') as f:
+        return {row[0]: row[1:] for row in csv.reader(f) if row}

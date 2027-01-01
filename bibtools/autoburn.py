@@ -19,9 +19,8 @@
 import math
 from collections import namedtuple
 
-from bibtools.analysis   import observable_samples
+from bibtools.analysis   import MINIMUM_BURN_TAUS, TARGET_SAMPLES_PER_TAU, observable_samples
 from bibtools.chainstats import integrated_autocorrelation_time
-from bibtools.defaults   import MINIMUM_BURN_TAUS, TARGET_SAMPLES_PER_TAU
 
 
 Plan = namedtuple('Plan', ['discard', 'tau', 'retained', 'needed', 'done'])
