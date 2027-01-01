@@ -55,7 +55,7 @@ class TestSimulatorExitStatus(TempDirTest):
 
     def args(self, outdir, *extra):
         return [BIB_EXEC, '--volume', '200', '--slices', '10', '--period', '5', '--x', '0.5', '--y', '0.5',
-                '--samples', '4', '--table-size', '50', '--per-file', '2', '--seed', '7',
+                '--samples', '4', '--per-file', '2', '--seed', '7',
                 '--output', outdir] + list(extra)
 
     def assertRejected(self, args, message):

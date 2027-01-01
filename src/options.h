@@ -20,14 +20,14 @@ struct Options
     double             y             = 0.0;    // coupling b2
     long long          samples       = 0;      // samples to write
     long               minimumVolume = 1;      // least volume of a slice
-    long               tableSize     = 2000;   // weight ratios precomputed for volumes below this
     long long          perFile       = 100000; // samples per output file
     Format             format        = Format::Binary; // of the output files
-    unsigned long long seed          = 0;      // seed of the random engine
+    unsigned long long seed          = 0;      // seed of the random number generator
     std::string        output;                 // existing directory for the output files
     long long          startID       = 0;      // ID of the start configuration; samples follow it
     std::vector<long>  start;                  // start configuration; random if empty
     bool               help          = false;
+    bool               version       = false;
 };
 
 // thrown for an invalid command line, with a message for the user

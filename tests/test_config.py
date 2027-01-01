@@ -25,12 +25,13 @@ class TestColumns(unittest.TestCase):
     def test_optional_defaults(self):
         config = Config.from_row(ROW)
         self.assertEqual((config.rng_seed, config.auto, config.max_batch), (None, False, None))
-        self.assertEqual((config.minimum_volume, config.matrix_dimension, config.save_interval), (1, 2000, 100000))
+        self.assertEqual((config.minimum_volume, config.save_interval), (1, 100000))
 
     def test_optional_columns_read_independently(self):
         # minimum_volume is omitted; the columns after it must still be read
+        # matrix_dimension, no longer used, is still accepted
         config = Config.from_row(dict(ROW, matrix_dimension = '300', save_interval = '7'))
-        self.assertEqual((config.matrix_dimension, config.save_interval), (300, 7))
+        self.assertEqual(config.save_interval, 7)
 
     def test_empty_cells_are_absent(self):
         # a file mixing rows with and without optional values has empty

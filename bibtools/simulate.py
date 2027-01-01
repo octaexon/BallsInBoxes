@@ -20,6 +20,7 @@
 import hashlib
 import logging
 import math
+import functools
 import os
 import re
 import secrets
@@ -78,8 +79,7 @@ def run_simulator(executable, config, directory, samples, period, start = None):
     command = [executable,
                '--volume', str(config.volume), '--slices', str(config.time), '--period', str(period),
                '--x', str(config.x), '--y', str(config.y), '--samples', str(samples),
-               '--min-volume', str(config.minimum_volume), '--table-size', str(config.matrix_dimension),
-               '--per-file', str(config.save_interval), '--format', config.format,
+               '--min-volume', str(config.minimum_volume), '--per-file', str(config.save_interval), '--format', config.format,
                '--seed', str(seed), '--output', directory]
     if start:
         command += ['--start-id', str(start[0]), '--start', ','.join(str(v) for v in start[1])]
@@ -92,14 +92,46 @@ def run_simulator(executable, config, directory, samples, period, start = None):
     if result.returncode != 0:
         raise SimulationError('simulator exited with status {}'.format(result.returncode))
 
-    seeds_file = os.path.join(directory, SEEDS_FILE)
-    new_file = not os.path.exists(seeds_file)
+    record_run(os.path.join(directory, SEEDS_FILE),
+               [str(first_sample_id), str(samples), str(period), str(seed),
+                '' if config.rng_seed is None else str(config.rng_seed),
+                datetime.now().isoformat(timespec = 'seconds'), generator(executable)])
+
+
+SEEDS_COLUMNS = ['first_sample_id', 'samples', 'period', 'run_seed', 'rng_seed', 'time', 'generator']
+# the generator of every simulator before --version: seeds files without a
+# generator column were written by it
+OLD_GENERATOR = 'mt19937_64'
+
+
+@functools.lru_cache(maxsize = None)
+def generator(executable):
+    ''' the simulator's random number generator, as its --version reports it '''
+    try:
+        result = subprocess.run([executable, '--version'], capture_output = True, text = True)
+    except OSError:
+        return 'unknown'
+    words = result.stdout.split()
+    if result.returncode != 0:
+        return OLD_GENERATOR
+    return words[-1] if len(words) >= 3 else 'unknown'
+
+
+def record_run(seeds_file, values):
+    ''' appends a run to a seeds file, first adding the generator column to a
+        file written before it existed '''
+    if os.path.exists(seeds_file):
+        with open(seeds_file) as f:
+            lines = f.read().splitlines()
+        if lines and lines[0].split('\t') == SEEDS_COLUMNS[:-1]:
+            with open(seeds_file + '.partial', 'w') as f:
+                f.write('\n'.join(['\t'.join(SEEDS_COLUMNS)] + [line + '\t' + OLD_GENERATOR for line in lines[1:]]) + '\n')
+            os.replace(seeds_file + '.partial', seeds_file)
+    else:
+        with open(seeds_file, 'w') as f:
+            f.write('\t'.join(SEEDS_COLUMNS) + '\n')
     with open(seeds_file, 'a') as f:
-        if new_file:
-            f.write('first_sample_id\tsamples\tperiod\trun_seed\trng_seed\ttime\n')
-        f.write('\t'.join([str(first_sample_id), str(samples), str(period), str(seed),
-                           '' if config.rng_seed is None else str(config.rng_seed),
-                           datetime.now().isoformat(timespec = 'seconds')]) + '\n')
+        f.write('\t'.join(values) + '\n')
 
 
 def shorter_burn_in(config, data_dir):

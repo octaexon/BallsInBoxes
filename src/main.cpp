@@ -22,18 +22,23 @@ int main(int argc, char ** argv)
             std::cout << usage(program);
             return EXIT_SUCCESS;
         }
+        if (o.version)
+        {
+            // version 2: the xoshiro256++ generator; version 1 used mt19937_64
+            std::cout << "bib3d 2 " << Random::NAME << "\n";
+            return EXIT_SUCCESS;
+        }
 
-        RandomEngine engine { o.seed };
-        TransferFactors const factors { o.x, o.y, o.tableSize };
-        Chain chain { o.volume, o.slices, o.minimumVolume, factors, engine, o.start };
+        Random random { o.seed };
+        // a slice holds at most the volume the others leave it; moves look up
+        // volumes one above that
+        TransferFactors factors { o.x, o.y, o.volume - (o.slices - 1) * o.minimumVolume + 2 };
+        Chain chain { o.volume, o.slices, o.minimumVolume, factors, random, o.start };
         SampleWriter writer { o.output, o.startID + 1, o.perFile, o.format };
 
         for (long long sample = 0; sample < o.samples; ++sample)
         {
-            for (long move = 0; move < o.period; ++move)
-            {
-                chain.step();
-            }
+            chain.run(o.period);
             writer.add(chain.volumes());
         }
         writer.finish();

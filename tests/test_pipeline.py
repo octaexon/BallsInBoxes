@@ -9,7 +9,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from helpers import ROW, TempDirTest, analysis_file, data_files, needs_exec, samples, seeds
+from helpers import ROW, TempDirTest, analysis_file, data_dir, data_files, needs_exec, samples, seeds
 from bibtools.analysis import read_analysis
 from bibtools.config   import Config
 from bibtools.simulate import run_seed
@@ -70,6 +70,20 @@ class TestSeeds(TempDirTest):
         for r in runs:
             self.assertTrue(0 <= int(r['run_seed']) < 2 ** 63)
             self.assertEqual(r['rng_seed'], '')
+            self.assertEqual(r['generator'], 'xoshiro256++')
+
+    def test_old_seeds_file_gains_generator_column(self):
+        # a chain written before the generator was recorded, then resumed
+        self.simulate(self.project('p'), [ROW])
+        path = os.path.join(data_dir(self.project('p'), ROW), 'seeds.tsv')
+        with open(path) as f:
+            lines = f.read().splitlines()
+        with open(path, 'w') as f:
+            f.write('\n'.join(line.rsplit('\t', 1)[0] for line in lines) + '\n')
+        self.simulate(self.project('p'), [dict(ROW, batch = '500')])
+        runs = seeds(self.project('p'), ROW)
+        self.assertEqual([(r['first_sample_id'], r['generator']) for r in runs],
+                         [('1', 'mt19937_64'), ('2', 'mt19937_64'), ('401', 'xoshiro256++')])
 
     def test_unseeded_runs_differ(self):
         self.simulate(self.project('a'), [ROW])
