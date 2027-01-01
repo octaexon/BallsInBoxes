@@ -131,3 +131,76 @@ def last_sample(directory):
         return None
     return int(ids[-1]), [int(v) for v in samples[-1]]
 
+
+def write_binary(path, first_id, volumes):
+    ''' writes samples with consecutive IDs from first_id as a binary file,
+        exactly as the simulator would (src/writer.h) '''
+    volumes = np.asarray(volumes)
+    width = 2 if volumes.max() < 65536 else 4
+    header = HEADER.pack(MAGIC, 1, volumes.shape[1], width, first_id, len(volumes))
+    with gzip.open(path, 'wb', compresslevel = 1) as f:
+        f.write(header + volumes.astype(VOLUME_TYPES[width]).tobytes())
+
+
+def write_csv(path, ids, volumes):
+    ''' writes samples as a csv file, exactly as the simulator would '''
+    with open(path, 'w') as f:
+        for i, sample in zip(ids, volumes):
+            f.write(','.join(str(v) for v in [i] + list(sample)) + '\n')
+
+
+def convert_chain(directory, to):
+    ''' rewrites a chain's files in another format, to = 'binary' or 'csv'
+
+        Each file is converted to one file per run of consecutive sample IDs,
+        named by its first ID. Every new file is read back and compared with
+        the samples it replaces before the old file is removed, so an
+        interrupted conversion can be rerun: a file already converted, with
+        identical samples, is then just removed.
+
+        returns:
+        --------
+        (files converted, bytes before, bytes after)
+
+        raises:
+        -------
+        DataError : unreadable files, or a converted file that differs from
+            its original (both are kept)
+    '''
+    extension = '.bin.gz' if to == 'binary' else '.csv'
+    converted, before, after = 0, 0, 0
+    for path in sample_files(directory):
+        if path.endswith(extension):
+            continue
+        rows = read_file(path)
+        if not rows.size:
+            continue
+        rows = rows[np.argsort(rows[:, 0], kind = 'stable')]
+        runs = np.split(rows, np.flatnonzero(np.diff(rows[:, 0]) != 1) + 1)
+
+        targets = []
+        for run in runs:
+            target = os.path.join(directory, '{:012d}{}'.format(run[0, 0], extension))
+            if os.path.exists(target):
+                # converted before an interruption: it must hold the same samples
+                if not np.array_equal(read_file(target), run):
+                    raise DataError('{} and {} hold different samples: resolve by hand'.format(path, target))
+            else:
+                partial = target + '.partial'
+                if to == 'binary':
+                    write_binary(partial, int(run[0, 0]), run[:, 1:])
+                    check = read_binary(partial)
+                else:
+                    write_csv(partial, run[:, 0], run[:, 1:])
+                    check = read_file(partial)
+                if not np.array_equal(check, run):
+                    os.remove(partial)
+                    raise DataError('converting {} failed: the new file reads back differently'.format(path))
+                os.replace(partial, target)
+            targets.append(target)
+
+        before += os.path.getsize(path)
+        after += sum(os.path.getsize(t) for t in targets)
+        os.remove(path)
+        converted += 1
+    return converted, before, after

@@ -4,6 +4,7 @@
     bib analyse       --project DIR --config FILE
     bib plot-phase    --project DIR --config FILE
     bib plot-exponent --project DIR --config FILE
+    bib convert       --project DIR --config FILE [--to binary|csv]
 
     A project directory holds data/, analyses/ and plots/. Exit status: 0 on
     success, 1 if any configuration failed, 2 for an invalid command line or
@@ -20,7 +21,7 @@ from bibtools.analysis import (OBSERVABLES, analyse, equilibration_problems, num
                           read_analysis, write_analysis)
 from bibtools.autoburn import plan
 from bibtools.config   import Config, ConfigError, read_rows
-from bibtools.data     import DataError, load_chain
+from bibtools.data     import DataError, convert_chain, load_chain
 from bibtools.phases   import UNCERTAIN, classify, summary, write_classification
 from bibtools.simulate import simulate
 
@@ -64,6 +65,8 @@ def parser():
     add('analyse', 'analyse the chain of each configuration')
     add('plot-phase', 'plot the phase diagram of the analysed configurations')
     add('plot-exponent', 'plot gamma, sigma and delta along a line of analysed configurations')
+    add('convert', "rewrite each configuration's data files in another format").add_argument(
+        '--to', choices = ('binary', 'csv'), default = 'binary', help = 'the format to write (default: binary)')
     return top
 
 
@@ -143,6 +146,34 @@ def read_analyses(rows, project):
     return found
 
 
+def convert_all(rows, project, to):
+    ''' converts every row's chain to the format to; returns how many failed '''
+    data_dir = os.path.join(project, DATA_DIR)
+    failed, done = 0, set()
+    total_before = total_after = 0
+    for number, config in configurations(rows):
+        if config is None:
+            failed += 1
+            continue
+        directory = config.directory(data_dir)
+        if directory in done:
+            continue
+        done.add(directory)
+        try:
+            files, before, after = convert_chain(directory, to)
+        except (DataError, OSError) as err:
+            logger.error('[row {}] skipping configuration: {}'.format(number, err))
+            failed += 1
+            continue
+        if files:
+            logger.info('[row {}] {}: converted {} files, {:.1f} MB to {:.1f} MB'
+                        .format(number, directory, files, before / 1e6, after / 1e6))
+        total_before += before
+        total_after += after
+    logger.info('converted {:.1f} MB to {:.1f} MB'.format(total_before / 1e6, total_after / 1e6))
+    return failed
+
+
 def plot_file(project, extension):
     ''' a new file in the project's plots directory, named by the time '''
     directory = os.path.join(project, PLOTS_DIR)
@@ -203,6 +234,8 @@ def main(argv = None):
         failed = simulate(rows, os.path.join(args.project, DATA_DIR), args.jobs)
     elif args.command == 'analyse':
         failed = analyse_all(rows, args.project)
+    elif args.command == 'convert':
+        failed = convert_all(rows, args.project, args.to)
     elif args.command == 'plot-phase':
         return plot_phase(rows, args.project)
     else:

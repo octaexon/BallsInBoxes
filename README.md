@@ -30,6 +30,7 @@ Everything is run through one command, `./bib`:
 ./bib analyse       --project path/to/project --config path/to/config
 ./bib plot-phase    --project path/to/project --config path/to/config
 ./bib plot-exponent --project path/to/project --config path/to/config
+./bib convert       --project path/to/project --config path/to/config [--to csv]
 ```
 (`python3 -m bibtools` is the same as `./bib`, and the older commands
 `./simulator`, `./analyser`, `./plotphase` and `./plotexponent` still work.)
@@ -41,7 +42,12 @@ to read; the format is described in `src/writer.h`. With `format` set to `csv`
 in the configuration, they are csv files instead (`000000000001.csv`), each row
 a sample ID followed by the slice volumes. A chain may mix the two, and older
 data directories with timestamp-named csv files are still read correctly:
-samples are always ordered by sample ID. Rerunning `./bib simulate` resumes a chain
+samples are always ordered by sample ID.
+
+`./bib convert` rewrites the data files of the configurations' chains in the
+binary format (or, with `--to csv`, in csv), naming them by first sample ID.
+Each new file is read back and checked against the samples it replaces before
+the old file is removed, so an interrupted conversion can simply be rerun. Rerunning `./bib simulate` resumes a chain
 from its last saved sample.
 
 `./bib simulate` runs several configurations at once, one per processor by default;
