@@ -87,7 +87,7 @@ required:
 Optional columns, with defaults set in `./bibtools/config.py`, are
 `minimum_volume` (smallest allowed slice volume, default 1), `save_interval`
 (samples per data file, default 100000), `format` (`binary`, the default, or
-`csv`), `rng_seed`, and `auto` and `max_batch` (both below). The
+`csv`), `rng_seed`, `start` (below), and `auto` and `max_batch` (both below). The
 `matrix_dimension` column of older configuration files is no longer needed,
 and ignored. An empty cell counts as absent, so rows may leave optional columns
 blank. For example:
@@ -114,6 +114,26 @@ reached, raise it, or raise `period` so that successive samples are less
 correlated. Rerunning `./bib simulate` after raising `max_batch` extends the chain
 where it stopped; a complete chain is left alone. The rules are in `./bibtools/autoburn.py`, the targets in
 `./bibtools/analysis.py`.
+
+### Starts
+
+A chain's burn-in begins from a random configuration, drawn uniformly, unless
+the `start` column names another (`./bibtools/starts.py`):
+
+| `start`     | first configuration                                              |
+|-------------|------------------------------------------------------------------|
+| `random`    | drawn uniformly (the default)                                    |
+| `localized` | one slice holds all the volume the minimum allows                |
+| `droplet`   | an eighth of the slices, side by side, share it                  |
+| `antiferro` | every other slice shares it                                      |
+
+In each the other slices hold `minimum_volume`. A point run from several starts
+shows whether it has more than one phase: a chain trapped in a metastable phase
+passes the equilibration checks, so a single start cannot tell. Each start other
+than `random` is a chain of its own, in a data directory named with it
+(`X_1.5_Y_7.0_start_droplet`) and with seeds of its own; the names and seeds of
+random starts are those of projects made before the column existed. The rows of
+one point and different starts may share a configuration file and a project.
 
 ### Seeds and reproducibility
 
@@ -214,6 +234,7 @@ the binary format (`--format csv` for csv). It checks its options and exits with
 | `src/options.*`, `src/writer.*`, `src/main.cpp` | command line, output files, the program |
 | `bibtools/cli.py` | the `bib` command |
 | `bibtools/config.py` | configuration files |
+| `bibtools/starts.py` | the starting configurations of the `start` column |
 | `bibtools/simulate.py` | running the simulator: burn-in, resumption, seeds, auto |
 | `bibtools/data.py` | reading chains |
 | `bibtools/analysis.py`, `chainstats.py`, `autoburn.py`, `centre.py` | analysis and its statistics |
