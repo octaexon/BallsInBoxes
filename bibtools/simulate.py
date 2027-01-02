@@ -7,7 +7,8 @@
       2. the chain of the same volume, slices, period and point with the
          longest shorter burn-in: its last sample is burned in the rest of
          the way;
-      3. a random configuration, burned in for burn periods.
+      3. its start (bibtools.starts; by default a random configuration),
+         burned in for burn periods.
     With auto, the chain is then extended until it is long enough for its own
     autocorrelation time (bibtools.autoburn), or reaches max_batch samples.
 
@@ -40,6 +41,7 @@ from datetime import datetime
 from bibtools.autoburn import plan
 from bibtools.config   import Config, ConfigError
 from bibtools.data     import SEEDS_FILE, DataError, last_sample, load_chain
+from bibtools.starts   import start_volumes
 
 
 # with auto, each extension aims this far past the currently estimated need,
@@ -219,7 +221,8 @@ def build_chain(config, executable, data_dir, log, flush_seconds = FLUSH_SECONDS
     if last is None:
         seed = shorter_burn_in(config, data_dir)
         if seed is None:
-            run(1, config.period * config.burn)
+            volumes = start_volumes(config)
+            run(1, config.period * config.burn, None if volumes is None else (0, volumes))
         else:
             burn, volumes = seed
             log.info('continuing the burn-in of {} periods'.format(burn))

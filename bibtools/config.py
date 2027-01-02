@@ -10,6 +10,8 @@ import os
 from dataclasses import dataclass, fields
 from typing import Optional
 
+from bibtools.starts import RANDOM, STARTS
+
 
 REQUIRED = ('volume', 'time', 'period', 'burn', 'x', 'y', 'batch')
 
@@ -40,6 +42,7 @@ class Config:
     minimum_volume: int = 1            # least volume of a slice
     save_interval: int = 100000        # samples per data file
     format: str = 'binary'             # of the data files: binary or csv
+    start: str = RANDOM                # the burn-in's first configuration (bibtools.starts)
 
     @classmethod
     def from_row(cls, row):
@@ -57,8 +60,8 @@ class Config:
             if field.name not in present:
                 continue
             text = present[field.name]
-            if field.name == 'format':
-                values['format'] = text
+            if field.name in ('format', 'start'):
+                values[field.name] = text
                 continue
             kind = float if field.name in ('x', 'y') else int
             try:
@@ -82,7 +85,8 @@ class Config:
                   (self.save_interval >= 1, 'save_interval must be at least 1'),
                   (self.rng_seed is None or self.rng_seed >= 0, 'rng_seed must not be negative'),
                   (self.max_batch is None or self.max_batch >= self.batch, 'max_batch must be at least batch'),
-                  (self.format in ('binary', 'csv'), 'format must be binary or csv'))
+                  (self.format in ('binary', 'csv'), 'format must be binary or csv'),
+                  (self.start in STARTS, 'start must be one of {}'.format(', '.join(STARTS))))
         for ok, message in checks:
             if not ok:
                 raise ConfigError(message)
@@ -95,15 +99,20 @@ class Config:
         ''' e.g. V_4000 for volume '''
         return '{}_{}'.format(TOKENS[name], getattr(self, name))
 
+    def start_token(self):
+        ''' e.g. start_droplet; none for a random start, whose names and
+            seeds predate the start column '''
+        return [] if self.start == RANDOM else ['start_{}'.format(self.start)]
+
     def chain_key(self):
         ''' identifies the rows whose chains may share data: the same volume,
-            slices, period and point. Such rows reuse each other's burn-in, so
-            they must run one after another, in order. '''
-        return tuple(self.token(name) for name in ('volume', 'time', 'period', 'x', 'y'))
+            slices, period, point and start. Such rows reuse each other's
+            burn-in, so they must run one after another, in order. '''
+        return tuple([self.token(name) for name in ('volume', 'time', 'period', 'x', 'y')] + self.start_token())
 
     def chain_identity(self):
         ''' identifies the chain in the derivation of its runs' seeds '''
-        return '|'.join(self.token(name) for name in ('volume', 'time', 'period', 'burn', 'x', 'y'))
+        return '|'.join([self.token(name) for name in ('volume', 'time', 'period', 'burn', 'x', 'y')] + self.start_token())
 
     def parameters_dir(self, burn = None):
         ''' e.g. V_4000_T_80_P_4000_B_50, or with another burn-in '''
@@ -111,8 +120,8 @@ class Config:
         return '_'.join([self.token('volume'), self.token('time'), self.token('period'), 'B_{}'.format(burn)])
 
     def point_dir(self):
-        ''' e.g. X_1.5_Y_7.0 '''
-        return '_'.join([self.token('x'), self.token('y')])
+        ''' e.g. X_1.5_Y_7.0, or X_1.5_Y_7.0_start_droplet '''
+        return '_'.join([self.token('x'), self.token('y')] + self.start_token())
 
     def directory(self, base, burn = None):
         ''' the configuration's directory under base (a project's data or
@@ -134,7 +143,9 @@ class Config:
     def __str__(self):
         shown = ['{} : {:>6}'.format(field.name, '' if getattr(self, field.name) is None else
                                      int(getattr(self, field.name)) if field.name == 'auto' else getattr(self, field.name))
-                 for field in fields(self) if field.name not in ('save_interval', 'format')]
+                 for field in fields(self) if field.name not in ('save_interval', 'format', 'start')]
+        if self.start != RANDOM:
+            shown.append('start : {}'.format(self.start))
         return ' | '.join(shown)
 
 
